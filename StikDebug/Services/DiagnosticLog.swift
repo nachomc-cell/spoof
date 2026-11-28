@@ -19,7 +19,9 @@
 //    audio       interrupciones del audio silencioso que mantiene viva la app
 //    selfcheck   lo que lee ESTA app por CoreLocation mientras simula:
 //                kind "tick" (cada 30 s, última conocida), "fresh" (lectura nueva
-//                tras cada tic) o "mismatch" (se aleja >1 km del punto simulado)
+//                tras cada tic), "mismatch" (se aleja >1 km del punto simulado) o
+//                "pre_sim" (lectura anterior al primer envío correcto: ubicación real
+//                en caché, no es una fuga; siempre con mismatch:false)
 //    loc_auth    cambio de autorización de ubicación
 //
 //  ATENCIÓN: el evento "selfcheck" puede contener tu ubicación REAL.
@@ -42,6 +44,7 @@ import idevice
 func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Double, _ pairingFile: String) -> Int32 {
     let started = Date()
     let code = simulate_location_raw(deviceIP, latitude, longitude, pairingFile)
+    if code == 0 { DiagnosticLog.shared.markOkSend() }
     DiagnosticLog.shared.log("send", [
         "lat": latitude,
         "lon": longitude,
@@ -55,6 +58,7 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
 /// Sustituye a la función original (renombrada a `clear_simulated_location_raw`).
 func clear_simulated_location() -> Int32 {
     let code = clear_simulated_location_raw()
+    DiagnosticLog.shared.resetOkSend()
     DiagnosticLog.shared.log("clear", [
         "code": Int(code),
         "result": code == 0 ? "ok" : "clear_failed"
@@ -86,6 +90,32 @@ final class DiagnosticLog: NSObject {
     /// La próxima lectura de CoreLocation se registra (tras cada tic del temporizador).
     private var logNextUpdate = true
     private var lastMismatchLog: Date = .distantPast
+
+    /// Hora del primer envío correcto de la simulación actual. Las lecturas
+    /// de CoreLocation con timestamp anterior son ubicación real en caché
+    /// (todavía no simulada) y se marcan como "pre_sim", no como fuga.
+    private var firstOkSendAt: Date?
+    private let okSendLock = NSLock()
+
+    func markOkSend() {
+        okSendLock.lock()
+        if firstOkSendAt == nil { firstOkSendAt = Date() }
+        okSendLock.unlock()
+    }
+
+    func resetOkSend() {
+        okSendLock.lock()
+        firstOkSendAt = nil
+        okSendLock.unlock()
+    }
+
+    /// true si la lectura es anterior al primer envío correcto (o aún no hay ninguno).
+    private func isPreSimulation(_ location: CLLocation) -> Bool {
+        okSendLock.lock()
+        defer { okSendLock.unlock() }
+        guard let firstOkSendAt else { return true }
+        return location.timestamp < firstOkSendAt
+    }
     static let selfCheckInterval: TimeInterval = 30
     /// Si lo que lee la app se aleja más de esto de la coordenada simulada,
     /// se registra al momento (posible filtración de la ubicación real).
@@ -285,6 +315,7 @@ final class DiagnosticLog: NSObject {
             .removeDuplicates()
             .sink { [weak self] active in
                 self?.log("sim", ["active": active])
+                if !active { self?.resetOkSend() }
                 if active { self?.startSelfCheck() } else { self?.stopSelfCheck() }
             }
             .store(in: &cancellables)
@@ -383,9 +414,11 @@ final class DiagnosticLog: NSObject {
         if let target = LocationSimulationSession.shared.coordinate {
             distance = location.distance(from: CLLocation(latitude: target.latitude, longitude: target.longitude))
         }
-        let mismatch = (distance ?? 0) > Self.mismatchThresholdMeters
+        let preSim = isPreSimulation(location)
+        // Una lectura previa a la simulación no cuenta como discrepancia.
+        let mismatch = !preSim && (distance ?? 0) > Self.mismatchThresholdMeters
         var fields: [String: Any] = [
-            "kind": kind,
+            "kind": preSim ? "pre_sim" : kind,
             "lat": location.coordinate.latitude,
             "lon": location.coordinate.longitude,
             "acc": location.horizontalAccuracy,
@@ -442,7 +475,7 @@ extension DiagnosticLog: CLLocationManagerDelegate {
             // Primera lectura tras el arranque o tras cada tic de 30 s.
             logNextUpdate = false
             logSelfCheck(location, kind: "fresh")
-        } else if isMismatch(location), now.timeIntervalSince(lastMismatchLog) >= 5 {
+        } else if !isPreSimulation(location), isMismatch(location), now.timeIntervalSince(lastMismatchLog) >= 5 {
             // Posible filtración: se registra al momento (como mucho cada 5 s).
             lastMismatchLog = now
             logSelfCheck(location, kind: "mismatch")
