@@ -32,6 +32,47 @@ struct SpeedProfile {
     /// Tiempo parado en cada punto (s); 0 salvo paradas de bus.
     let dwellTimes: [TimeInterval]
     let profile: TransportProfile
+    /// Diagnóstico: límite de vía recibido en cada punto (nil = sin dato).
+    let receivedLimits: [CLLocationSpeed?]
+    /// Diagnóstico: crucero aplicado (límite × factor, o alternativa) y
+    /// velocidad máxima por curva en cada punto (.infinity = sin curva).
+    let cruiseSpeeds: [CLLocationSpeed]
+    let curveSpeeds: [CLLocationSpeed]
+    /// Diagnóstico: velocidad usada cuando no hay límite de vía.
+    let fallbackCruise: CLLocationSpeed
+
+    /// Qué limita la velocidad máxima en cada punto.
+    enum Limiter: String { case roadLimit, fallback, profileCruise, profileMax, curve, stop }
+
+    func limiter(at i: Int) -> Limiter {
+        if dwellTimes[i] > 0 { return .stop }
+        let curve = curveSpeeds[i]
+        let cruise = min(cruiseSpeeds[i], profile.maxSpeed)
+        if curve < cruise - 1e-6 { return .curve }
+        if cruiseSpeeds[i] > profile.maxSpeed + 1e-6 { return .profileMax }
+        if profile.speedLimitFactor != nil {
+            return receivedLimits[i] != nil ? .roadLimit : .fallback
+        }
+        return .profileCruise
+    }
+
+    /// Resumen para el registro: puntos con límite, qué limita, etc.
+    func diagnosticSummary() -> [String: Any] {
+        let n = points.count
+        var counts: [String: Int] = [:]
+        for i in 0..<n { counts[limiter(at: i).rawValue, default: 0] += 1 }
+        let withLimit = receivedLimits.compactMap { $0 }
+        let distinct = Set(withLimit.map { Int(($0 * 3.6).rounded()) }).sorted()
+        return [
+            "points": n,
+            "with_limit": withLimit.count,
+            "without_limit": n - withLimit.count,
+            "limits_kmh": distinct,
+            "fallback_kmh": (fallbackCruise * 3.6 * 10).rounded() / 10,
+            "limited_by": counts,
+            "max_kmh": ((speeds.max() ?? 0) * 3.6 * 10).rounded() / 10
+        ]
+    }
 
     var totalDistance: CLLocationDistance { distances.last ?? 0 }
 }
@@ -68,7 +109,11 @@ enum SpeedPlanner {
                                 maxSpeeds: Array(repeating: 0, count: count),
                                 speeds: Array(repeating: 0, count: count),
                                 curveRadii: Array(repeating: .infinity, count: count),
-                                dwellTimes: Array(repeating: 0, count: count), profile: profile)
+                                dwellTimes: Array(repeating: 0, count: count), profile: profile,
+                                receivedLimits: Array(repeating: nil, count: count),
+                                cruiseSpeeds: Array(repeating: 0, count: count),
+                                curveSpeeds: Array(repeating: .infinity, count: count),
+                                fallbackCruise: profile.cruiseSpeed)
         }
 
         let distances = cumulativeDistances(points)
@@ -82,11 +127,14 @@ enum SpeedPlanner {
             * profile.fallbackSpeedFactor
 
         var maxSpeeds = [CLLocationSpeed](repeating: 0, count: count)
+        var receivedLimits = [CLLocationSpeed?](repeating: nil, count: count)
+        var cruiseSpeeds = [CLLocationSpeed](repeating: 0, count: count)
         for i in 0..<count {
             var cruise: CLLocationSpeed
             if let factor = profile.speedLimitFactor {
                 let j = min(i, count - 2)
                 if let limit = speedLimit?(points[j], points[j + 1]), limit > 0 {
+                    receivedLimits[i] = limit
                     cruise = limit * factor
                 } else {
                     cruise = fallbackCruise
@@ -99,6 +147,7 @@ enum SpeedPlanner {
                 let wave = 0.6 * sin(2 * .pi * s / 180 + phase1) + 0.4 * sin(2 * .pi * s / 67 + phase2)
                 cruise *= 1 + profile.naturalVariation * wave
             }
+            cruiseSpeeds[i] = cruise
             maxSpeeds[i] = max(floorSpeed, min(cruise, profile.maxSpeed))
         }
 
@@ -108,11 +157,13 @@ enum SpeedPlanner {
             let estimate = curvatureRadii(points: points, distances: distances, halfWindow: window)
             for i in 0..<count { radii[i] = min(radii[i], estimate[i]) }
         }
+        var curveSpeedsOut = [CLLocationSpeed](repeating: .infinity, count: count)
         if let lateral = profile.lateralAcceleration {
             var curveSpeeds = radii.map { radius -> CLLocationSpeed in
                 radius.isFinite ? max(profile.minCurveSpeed, (lateral * radius).squareRoot()) : .infinity
             }
             curveSpeeds = windowedMinimum(curveSpeeds, distances: distances, halfWindow: curveSmoothingHalfWindow)
+            curveSpeedsOut = curveSpeeds
             for i in 0..<count {
                 maxSpeeds[i] = max(floorSpeed, min(maxSpeeds[i], curveSpeeds[i]))
             }
@@ -150,7 +201,9 @@ enum SpeedPlanner {
         }
 
         return SpeedProfile(points: points, distances: distances, maxSpeeds: maxSpeeds,
-                            speeds: speeds, curveRadii: radii, dwellTimes: dwell, profile: profile)
+                            speeds: speeds, curveRadii: radii, dwellTimes: dwell, profile: profile,
+                            receivedLimits: receivedLimits, cruiseSpeeds: cruiseSpeeds,
+                            curveSpeeds: curveSpeedsOut, fallbackCruise: fallbackCruise)
     }
 
     // MARK: - Geometría

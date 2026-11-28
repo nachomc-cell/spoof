@@ -45,32 +45,6 @@ private enum RouteSimulationDefaults {
     static let importedRouteFallbackSpeedMetersPerSecond: CLLocationSpeed = 13.4
 }
 
-private struct OpenStreetMapWay {
-    let geometry: [CLLocationCoordinate2D]
-    let speedLimitMetersPerSecond: CLLocationSpeed
-}
-
-private enum OpenStreetMapSpeedLimitService {
-    static let endpoint = URL(string: "https://overpass-api.de/api/interpreter")!
-    static let copyrightURL = URL(string: "https://www.openstreetmap.org/copyright")!
-    static let boundingBoxPaddingDegrees = 0.0015
-    static let nearestWayThreshold: CLLocationDistance = 40
-}
-
-private struct OverpassResponse: Decodable {
-    let elements: [Element]
-
-    struct Element: Decodable {
-        let tags: [String: String]?
-        let geometry: [Coordinate]?
-    }
-
-    struct Coordinate: Decodable {
-        let lat: Double
-        let lon: Double
-    }
-}
-
 private extension MKPolyline {
     var coordinateArray: [CLLocationCoordinate2D] {
         var coordinates = [CLLocationCoordinate2D](
@@ -119,13 +93,6 @@ private func sampledRouteCoordinates(
     return sampled
 }
 
-private func midpointCoordinate(
-    from start: CLLocationCoordinate2D,
-    to end: CLLocationCoordinate2D
-) -> CLLocationCoordinate2D {
-    interpolateCoordinate(from: start, to: end, fraction: 0.5)
-}
-
 private func distanceAlong(_ coordinates: [CLLocationCoordinate2D]) -> CLLocationDistance {
     zip(coordinates, coordinates.dropFirst()).reduce(0) { total, pair in
         total + CLLocation(latitude: pair.0.latitude, longitude: pair.0.longitude)
@@ -133,180 +100,28 @@ private func distanceAlong(_ coordinates: [CLLocationCoordinate2D]) -> CLLocatio
     }
 }
 
-private func distanceFromPoint(
-    _ point: MKMapPoint,
-    toSegmentFrom start: MKMapPoint,
-    to end: MKMapPoint
-) -> CLLocationDistance {
-    let dx = end.x - start.x
-    let dy = end.y - start.y
-
-    guard dx != 0 || dy != 0 else {
-        return point.distance(to: start)
-    }
-
-    let projection = max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / ((dx * dx) + (dy * dy))))
-    let projectedPoint = MKMapPoint(
-        x: start.x + (dx * projection),
-        y: start.y + (dy * projection)
-    )
-    return point.distance(to: projectedPoint)
-}
-
-private func parseSpeedLimitMetersPerSecond(from rawValue: String) -> CLLocationSpeed? {
-    let normalized = rawValue
-        .lowercased()
-        .split(separator: ";")
-        .first?
-        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-    guard !normalized.isEmpty else { return nil }
-    guard normalized != "none",
-          normalized != "signals",
-          normalized != "implicit",
-          normalized != "walk" else {
-        return nil
-    }
-
-    let scanner = Scanner(string: normalized)
-    guard let numericValue = scanner.scanDouble() else { return nil }
-
-    if normalized.contains("mph") {
-        return numericValue * 0.44704
-    }
-    if normalized.contains("knot") {
-        return numericValue * 0.514444
-    }
-
-    return numericValue / 3.6
-}
-
-private func speedLimitMetersPerSecond(from tags: [String: String]) -> CLLocationSpeed? {
-    if let maxspeed = tags["maxspeed"],
-       let parsed = parseSpeedLimitMetersPerSecond(from: maxspeed) {
-        return parsed
-    }
-
-    let directionalValues = [
-        tags["maxspeed:forward"],
-        tags["maxspeed:backward"]
-    ]
-        .compactMap { $0 }
-        .compactMap(parseSpeedLimitMetersPerSecond(from:))
-
-    guard !directionalValues.isEmpty else { return nil }
-    return directionalValues.min()
-}
-
-private func overpassQuery(for coordinates: [CLLocationCoordinate2D]) -> String? {
-    guard let first = coordinates.first else { return nil }
-
-    var minLatitude = first.latitude
-    var maxLatitude = first.latitude
-    var minLongitude = first.longitude
-    var maxLongitude = first.longitude
-
-    for coordinate in coordinates.dropFirst() {
-        minLatitude = min(minLatitude, coordinate.latitude)
-        maxLatitude = max(maxLatitude, coordinate.latitude)
-        minLongitude = min(minLongitude, coordinate.longitude)
-        maxLongitude = max(maxLongitude, coordinate.longitude)
-    }
-
-    let padding = OpenStreetMapSpeedLimitService.boundingBoxPaddingDegrees
-    let south = minLatitude - padding
-    let west = minLongitude - padding
-    let north = maxLatitude + padding
-    let east = maxLongitude + padding
-
-    let bbox = String(format: "%.6f,%.6f,%.6f,%.6f", south, west, north, east)
-
-    return """
-    [out:json][timeout:20];
-    (
-      way(\(bbox))[highway][maxspeed];
-      way(\(bbox))[highway]["maxspeed:forward"];
-      way(\(bbox))[highway]["maxspeed:backward"];
-    );
-    out tags geom;
-    """
-}
-
-private func fetchOpenStreetMapWays(for coordinates: [CLLocationCoordinate2D]) async throws -> [OpenStreetMapWay] {
-    guard let query = overpassQuery(for: coordinates) else { return [] }
-
-    var components = URLComponents(url: OpenStreetMapSpeedLimitService.endpoint, resolvingAgainstBaseURL: false)
-    components?.queryItems = [URLQueryItem(name: "data", value: query)]
-    guard let url = components?.url else { return [] }
-
-    let (data, response) = try await URLSession.shared.data(from: url)
-
-    if let httpResponse = response as? HTTPURLResponse,
-       !(200...299).contains(httpResponse.statusCode) {
-        throw NSError(
-            domain: "OpenStreetMapSpeedLimits",
-            code: httpResponse.statusCode,
-            userInfo: [NSLocalizedDescriptionKey: "Overpass devolvió HTTP \(httpResponse.statusCode)."]
-        )
-    }
-
-    let decoded = try JSONDecoder().decode(OverpassResponse.self, from: data)
-    return decoded.elements.compactMap { element in
-        guard let tags = element.tags,
-              let speedLimit = speedLimitMetersPerSecond(from: tags),
-              let geometry = element.geometry?.map({ CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }),
-              geometry.count > 1 else {
-            return nil
-        }
-
-        return OpenStreetMapWay(
-            geometry: geometry,
-            speedLimitMetersPerSecond: speedLimit
-        )
-    }
-}
-
-private func nearestSpeedLimit(
-    forSegmentFrom start: CLLocationCoordinate2D,
-    to end: CLLocationCoordinate2D,
-    using ways: [OpenStreetMapWay]
-) -> CLLocationSpeed? {
-    let midpoint = MKMapPoint(midpointCoordinate(from: start, to: end))
-    var bestMatch: (speed: CLLocationSpeed, distance: CLLocationDistance)?
-
-    for way in ways {
-        for (wayStart, wayEnd) in zip(way.geometry, way.geometry.dropFirst()) {
-            let candidateDistance = distanceFromPoint(
-                midpoint,
-                toSegmentFrom: MKMapPoint(wayStart),
-                to: MKMapPoint(wayEnd)
-            )
-
-            if bestMatch == nil || candidateDistance < bestMatch!.distance {
-                bestMatch = (way.speedLimitMetersPerSecond, candidateDistance)
-            }
-        }
-    }
-
-    guard let bestMatch,
-          bestMatch.distance <= OpenStreetMapSpeedLimitService.nearestWayThreshold else {
-        return nil
-    }
-
-    return bestMatch.speed
-}
-
-/// Descarga los límites de velocidad de OpenStreetMap y calcula el plan de
-/// movimiento (Services/Motion). De momento siempre con el perfil Coche;
-/// el selector de modo llega en el paso 3 de la Fase 2.
-private func prefetchRoutePlaybackSamples(
+/// Plan inmediato sin límites de vía (velocidad alternativa: media de Apple).
+/// Permite empezar la ruta sin esperar a OpenStreetMap.
+private func quickMotionPlan(
     displayCoordinates: [CLLocationCoordinate2D],
     fallbackSpeedMetersPerSecond: CLLocationSpeed,
     profile: TransportProfile = .preset(.car)
-) async -> MotionPlan {
-    let speedWays = profile.speedLimitFactor == nil
-        ? []
-        : ((try? await fetchOpenStreetMapWays(for: displayCoordinates)) ?? [])
+) -> MotionPlan {
+    MotionPlan(profile: SpeedPlanner.plan(
+        coordinates: displayCoordinates,
+        profile: profile,
+        appleAverageSpeed: fallbackSpeedMetersPerSecond
+    ))
+}
+
+/// Plan con los límites de velocidad de OpenStreetMap (consulta por pasillo,
+/// con reintentos). Devuelve también el informe de la descarga.
+private func osmMotionPlan(
+    displayCoordinates: [CLLocationCoordinate2D],
+    fallbackSpeedMetersPerSecond: CLLocationSpeed,
+    profile: TransportProfile = .preset(.car)
+) async -> (MotionPlan, SpeedLimitFetchReport) {
+    let (speedWays, report) = await SpeedLimitFetcher.fetch(along: displayCoordinates)
     let speedProfile = SpeedPlanner.plan(
         coordinates: displayCoordinates,
         profile: profile,
@@ -315,7 +130,36 @@ private func prefetchRoutePlaybackSamples(
             nearestSpeedLimit(forSegmentFrom: start, to: end, using: speedWays)
         }
     )
-    return MotionPlan(profile: speedProfile)
+    return (MotionPlan(profile: speedProfile), report)
+}
+
+/// Registra el plan: resumen del planificador, informe de OpenStreetMap y una
+/// muestra cada 500 m [km, límite, crucero, curva, final (km/h), qué limita].
+private func logRoutePlan(phase: String, plan: MotionPlan, report: SpeedLimitFetchReport?) {
+    let p = plan.profile
+    func kmh(_ v: Double) -> Double { v.isFinite ? (v * 36).rounded() / 10 : -1 }
+    var samples: [[Any]] = []
+    var next = 0.0
+    for i in 0..<p.points.count where p.distances[i] >= next && samples.count < 120 {
+        samples.append([
+            (p.distances[i] / 100).rounded() / 10,
+            p.receivedLimits[i].map(kmh) ?? -1,
+            kmh(p.cruiseSpeeds[i]),
+            kmh(p.curveSpeeds[i]),
+            kmh(p.speeds[i]),
+            p.limiter(at: i).rawValue
+        ])
+        next += 500
+    }
+    var fields = p.diagnosticSummary()
+    fields["phase"] = phase
+    fields["mode"] = p.profile.mode.rawValue
+    fields["distance_m"] = Int(plan.distance)
+    fields["duration_s"] = Int(plan.duration)
+    fields["avg_kmh"] = kmh(plan.averageSpeed)
+    fields["samples"] = samples
+    if let report { fields.merge(report.logFields) { $1 } }
+    DiagnosticLog.shared.log("route_plan", fields)
 }
 
 private enum CoordinateImportError: LocalizedError {
@@ -724,6 +568,7 @@ struct LocationSimulationView: View {
     @State private var routePlan: RouteSimulationPlan?
     @State private var routePolyline: MKPolyline?
     @State private var routeMotionPlan: MotionPlan?
+    @State private var speedLimitStatus: String?
     @ObservedObject private var routePlayer = RoutePlayer.shared
     @State private var routePlaybackCoordinate: CLLocationCoordinate2D?
     @State private var simulatedCoordinate: CLLocationCoordinate2D?
@@ -1214,6 +1059,7 @@ struct LocationSimulationView: View {
         routeRequestID = UUID()
         setRoutePlan(nil)
         routeMotionPlan = nil
+        speedLimitStatus = nil
         routePlaybackCoordinate = nil
         isLoadingRoute = false
         isPrefetchingRouteSpeeds = false
@@ -1246,19 +1092,7 @@ struct LocationSimulationView: View {
 
         let requestID = UUID()
         routeRequestID = requestID
-        isPrefetchingRouteSpeeds = true
-        routeSpeedPrefetchTask = Task.detached(priority: .utility) {
-            let playbackSamples = await prefetchRoutePlaybackSamples(
-                displayCoordinates: displayCoordinates,
-                fallbackSpeedMetersPerSecond: fallbackSpeed
-            )
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard routeRequestID == requestID else { return }
-                routeMotionPlan = playbackSamples
-                isPrefetchingRouteSpeeds = false
-            }
-        }
+        planRouteSpeeds(displayCoordinates: displayCoordinates, fallbackSpeed: fallbackSpeed, requestID: requestID)
     }
 
     private func showImportError(_ error: Error) {
@@ -1313,6 +1147,12 @@ struct LocationSimulationView: View {
                 Text(routeSummaryText)
                     .font(.footnote.monospaced())
                     .foregroundStyle(.secondary)
+            }
+            if let speedLimitStatus {
+                Text(speedLimitStatus)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
 
             routeAttributionLink
@@ -1540,6 +1380,7 @@ struct LocationSimulationView: View {
         routeStartSelection = nil
         routeEndSelection = nil
         routeMotionPlan = nil
+        speedLimitStatus = nil
         routePlaybackCoordinate = nil
         isLoadingRoute = false
         isPrefetchingRouteSpeeds = false
@@ -1550,6 +1391,7 @@ struct LocationSimulationView: View {
         routeSpeedPrefetchTask?.cancel()
         setRoutePlan(nil)
         routeMotionPlan = nil
+        speedLimitStatus = nil
 
         guard let routeStart = routeStartSelection?.coordinate,
               let routeEnd = routeEndSelection?.coordinate else {
@@ -1607,19 +1449,7 @@ struct LocationSimulationView: View {
 
                 await MainActor.run {
                     guard routeRequestID == requestID else { return }
-                    routeSpeedPrefetchTask?.cancel()
-                    routeSpeedPrefetchTask = Task.detached(priority: .utility) {
-                        let playbackSamples = await prefetchRoutePlaybackSamples(
-                            displayCoordinates: displayCoordinates,
-                            fallbackSpeedMetersPerSecond: fallbackSpeed
-                        )
-                        guard !Task.isCancelled else { return }
-                        await MainActor.run {
-                            guard routeRequestID == requestID else { return }
-                            routeMotionPlan = playbackSamples
-                            isPrefetchingRouteSpeeds = false
-                        }
-                    }
+                    planRouteSpeeds(displayCoordinates: displayCoordinates, fallbackSpeed: fallbackSpeed, requestID: requestID)
                 }
             } catch is CancellationError {
                 await MainActor.run {
@@ -1642,6 +1472,41 @@ struct LocationSimulationView: View {
 
     /// Reproducción a 1 Hz con RoutePlayer (Services/Motion). El primer punto
     /// ya se ha enviado en simulateRoute().
+    /// 1) Plan inmediato con la velocidad alternativa (la ruta se puede
+    ///    reproducir ya). 2) En segundo plano, límites de OpenStreetMap; al
+    ///    llegar, se sustituye el plan, también si la ruta ya está en marcha.
+    private func planRouteSpeeds(displayCoordinates: [CLLocationCoordinate2D], fallbackSpeed: CLLocationSpeed, requestID: UUID) {
+        routeSpeedPrefetchTask?.cancel()
+        let quick = quickMotionPlan(displayCoordinates: displayCoordinates, fallbackSpeedMetersPerSecond: fallbackSpeed)
+        routeMotionPlan = quick
+        isPrefetchingRouteSpeeds = false
+        speedLimitStatus = String(format: "Cargando límites de velocidad… (provisional: %.0f km/h)", fallbackSpeed * 3.6)
+        logRoutePlan(phase: "quick", plan: quick, report: nil)
+
+        routeSpeedPrefetchTask = Task.detached(priority: .utility) {
+            let (full, report) = await osmMotionPlan(
+                displayCoordinates: displayCoordinates,
+                fallbackSpeedMetersPerSecond: fallbackSpeed
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard routeRequestID == requestID else { return }
+                logRoutePlan(phase: "osm", plan: full, report: report)
+                routeMotionPlan = full
+                if RoutePlayer.shared.isActive && simulationSession.routeCoordinates != nil {
+                    RoutePlayer.shared.replacePlan(full)
+                }
+                if report.ways == 0 {
+                    speedLimitStatus = String(format: "Sin límites de OpenStreetMap (no responde): velocidad media %.0f km/h", fallbackSpeed * 3.6)
+                } else if report.chunksFailed > 0 {
+                    speedLimitStatus = "Límites de velocidad en parte de la ruta (\(report.chunks - report.chunksFailed)/\(report.chunks) tramos)"
+                } else {
+                    speedLimitStatus = "Límites de velocidad de OpenStreetMap aplicados"
+                }
+            }
+        }
+    }
+
     private func startRoutePlayback(routeID: UUID, plan: MotionPlan) {
         let ip = deviceIP
         let pairing = pairingFilePath

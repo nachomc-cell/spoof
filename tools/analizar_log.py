@@ -212,6 +212,18 @@ def summary(events, timeline, threshold):
     if warnings:
         out.append("AVISOS TÚNEL %d (normal con datos móviles y simulación activa)" % len(warnings))
 
+    for e in [e for e in events if e["ev"] == "route_plan"]:
+        out.append("PLAN RUTA    %s %-5s %d m, %s, media %s km/h, puntos con límite %s/%s, limita: %s" % (
+            fmt(e["_t"]), e.get("phase"), e.get("distance_m", 0), fmt_dur(e.get("duration_s", 0)),
+            e.get("avg_kmh"), e.get("with_limit"), e.get("points"), e.get("limited_by")))
+        if "osm_ways" in e:
+            out.append("               OSM: %s vías (%s inferidas), tramos fallidos %s/%s, %s peticiones, %s; errores: %s" % (
+                e.get("osm_ways"), e.get("osm_inferred"), e.get("osm_chunks_failed"), e.get("osm_chunks"),
+                e.get("osm_requests"), fmt_dur(e.get("osm_ms", 0) / 1000), "; ".join(e.get("osm_errors") or []) or "ninguno"))
+    for e in [e for e in events if e["ev"] == "route_replan"]:
+        out.append("REPLAN       %s en %s m: duración %s → %s" % (
+            fmt(e["_t"]), e.get("s"), fmt_dur(e.get("old_duration_s", 0)), fmt_dur(e.get("new_duration_s", 0))))
+
     starts = [e for e in events if e["ev"] == "route_start"]
     for start_ev in starts:
         end_ev = next((e for e in events if e["ev"] == "route_end" and e["_t"] >= start_ev["_t"]), None)

@@ -118,6 +118,34 @@ final class RoutePlayer: ObservableObject {
         DiagnosticLog.shared.log("route_multiplier", ["value": newValue])
     }
 
+    /// Sustituye el plan en marcha por otro de la misma ruta (p. ej. cuando
+    /// llegan los límites de velocidad de OpenStreetMap). Sigue desde la misma
+    /// distancia recorrida, con los tiempos del plan nuevo.
+    func replacePlan(_ newPlan: MotionPlan) {
+        guard isActive, let current = state else {
+            plan = newPlan
+            return
+        }
+        let distance = current.distance
+        let distances = newPlan.profile.distances
+        var lo = 0, hi = max(distances.count - 1, 0)
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if distances[mid] < distance { lo = mid + 1 } else { hi = mid }
+        }
+        let newTime = newPlan.arrivalTimes.isEmpty ? 0 : newPlan.departureTimes[lo]
+        let oldDuration = plan?.duration ?? 0
+        plan = newPlan
+        accumulatedPlanTime = newTime
+        segmentStart = Date()
+        state = newPlan.state(at: newTime)
+        DiagnosticLog.shared.log("route_replan", [
+            "s": Int(distance),
+            "old_duration_s": Int(oldDuration),
+            "new_duration_s": Int(newPlan.duration)
+        ])
+    }
+
     /// Para la reproducción sin llamar a onFinish/onFailure (lo pide el usuario).
     func stop() {
         guard isActive else { return }
