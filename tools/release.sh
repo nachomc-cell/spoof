@@ -124,7 +124,7 @@ Versión $NEW_VER (build $NEW_BUILD)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
-PREV_TAG="$(git -C "$ROOT" describe --tags --abbrev=0 HEAD~1 2>/dev/null || true)"
+PREV_TAG="$(git -C "$ROOT" describe --tags --match 'v*' --abbrev=0 HEAD~1 2>/dev/null || true)"
 git -C "$ROOT" tag "$TAG"
 
 if [[ -n "$PREV_TAG" ]]; then

@@ -208,6 +208,21 @@ final class DiagnosticLog: NSObject {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    /// Borra todos los archivos de registro. El registro sigue funcionando:
+    /// la siguiente línea crea el archivo del día de nuevo.
+    func deleteAllLogs(completion: @escaping () -> Void) {
+        queue.async {
+            try? self.handle?.close()
+            self.handle = nil
+            self.handleDay = nil
+            for url in self.logFiles() {
+                try? FileManager.default.removeItem(at: url)
+            }
+            DispatchQueue.main.async(execute: completion)
+        }
+        log("diag", ["action": "logs_deleted"])
+    }
+
     private func write(_ data: Data, day: String) {
         if handleDay != day || handle == nil {
             try? handle?.close()

@@ -123,6 +123,14 @@ struct SettingsView: View {
                     Text("Mantener activa en segundo plano")
                 }
 
+                Section("Diagnóstico") {
+                    NavigationLink {
+                        DiagnosticLogView()
+                    } label: {
+                        Label("Registro de diagnóstico", systemImage: "waveform.path.ecg")
+                    }
+                }
+
                 Section("Avanzado") {
                     HStack {
                         Text("IP del dispositivo")
