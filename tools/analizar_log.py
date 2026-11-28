@@ -104,6 +104,11 @@ class Timeline:
                     self.lock.append((t, state == "locked"))
             elif ev == "sim" and "active" in e:
                 self.sim.append((t, bool(e["active"])))
+            if ev == "boot" or (ev == "app" and e.get("state") == "terminate"):
+                # La app se ha reiniciado (actualización, cierre): la sesión de
+                # simulación no sobrevive; hasta un nuevo "sim active" no hay simulación.
+                self.sim.append((t, False))
+        self.boots = [e["_t"] for e in events if e["ev"] == "boot"]
 
     @staticmethod
     def _at(series, t, default=None):
@@ -143,13 +148,21 @@ def net_label(e):
 
 # ---------------------------------------------------------------- análisis
 
-def send_gaps(events, timeline, threshold):
-    """Huecos entre envíos consecutivos mientras la simulación está activa."""
+def send_gaps(events, timeline, threshold, restarts=False):
+    """Huecos entre envíos consecutivos mientras la simulación está activa.
+
+    Un hueco con un reinicio de la app ("boot") dentro no es un corte de la
+    simulación: es una actualización o un cierre. Con restarts=True se
+    devuelven esos huecos; por defecto, solo los cortes reales.
+    """
     sends = [e for e in events if e["ev"] == "send"]
     gaps = []
     for prev, cur in zip(sends, sends[1:]):
         delta = (cur["_t"] - prev["_t"]).total_seconds()
-        if delta > threshold and timeline.sim_active_at(prev["_t"] + timedelta(seconds=1)):
+        if delta <= threshold or not timeline.sim_active_at(prev["_t"] + timedelta(seconds=1)):
+            continue
+        has_boot = any(prev["_t"] < b <= cur["_t"] for b in timeline.boots)
+        if has_boot == restarts:
             gaps.append((prev["_t"], cur["_t"], delta))
     return gaps
 
@@ -182,6 +195,13 @@ def summary(events, timeline, threshold):
                 ", bloqueado" if timeline.locked_at(a) else ""))
     else:
         out.append("CORTES       ninguno (ningún hueco > %ds con la simulación activa)" % threshold)
+    restarts = send_gaps(events, timeline, threshold, restarts=True)
+    if restarts:
+        out.append("REINICIOS    %d huecos por reinicio de la app (actualización o cierre; no son cortes):" % len(restarts))
+        for a, b, d in restarts[:10]:
+            out.append("               %s → %s  (%s)" % (fmt(a), fmt(b), fmt_dur(d)))
+    if timeline.boots:
+        out.append("ARRANQUES    " + ", ".join(fmt(b) for b in timeline.boots[:12]))
 
     errors = [e for e in events if e["ev"] == "ffi_error"]
     if errors:
