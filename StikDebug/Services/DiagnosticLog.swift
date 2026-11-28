@@ -17,7 +17,9 @@
 //    sim         la simulación se activa o se desactiva / cambia la coordenada
 //    app         primer plano / segundo plano / pantalla bloqueada o desbloqueada
 //    audio       interrupciones del audio silencioso que mantiene viva la app
-//    selfcheck   lo que lee ESTA app por CoreLocation mientras simula
+//    selfcheck   lo que lee ESTA app por CoreLocation mientras simula:
+//                kind "tick" (cada 30 s, última conocida), "fresh" (lectura nueva
+//                tras cada tic) o "mismatch" (se aleja >1 km del punto simulado)
 //    loc_auth    cambio de autorización de ubicación
 //
 //  ATENCIÓN: el evento "selfcheck" puede contener tu ubicación REAL.
@@ -80,7 +82,10 @@ final class DiagnosticLog: NSObject {
 
     // Comprobación propia de CoreLocation (solo mientras hay simulación activa).
     private var selfCheckManager: CLLocationManager?
-    private var lastSelfCheckLog: Date = .distantPast
+    private var selfCheckTimer: Timer?
+    /// La próxima lectura de CoreLocation se registra (tras cada tic del temporizador).
+    private var logNextUpdate = true
+    private var lastMismatchLog: Date = .distantPast
     static let selfCheckInterval: TimeInterval = 30
     /// Si lo que lee la app se aleja más de esto de la coordenada simulada,
     /// se registra al momento (posible filtración de la ubicación real).
@@ -303,7 +308,12 @@ final class DiagnosticLog: NSObject {
         tunnel.$lastError
             .compactMap { $0 }
             .sink { [weak self] error in
+                // Con una simulación activa, el túnel de la simulación es
+                // independiente: un fallo del túnel general es solo un aviso.
+                let simActive = LocationSimulationSession.shared.isActive
                 self?.log("tunnel", [
+                    "level": simActive ? "warning" : "error",
+                    "sim_active": simActive,
                     "error_code": error.code,
                     "error_domain": error.domain,
                     "msg": error.localizedDescription
@@ -330,14 +340,70 @@ final class DiagnosticLog: NSObject {
         manager.pausesLocationUpdatesAutomatically = false
         manager.allowsBackgroundLocationUpdates = true
         selfCheckManager = manager
-        lastSelfCheckLog = .distantPast
+        logNextUpdate = true
         manager.startUpdatingLocation()
+
+        // Con una ubicación simulada fija, CoreLocation casi no entrega
+        // lecturas nuevas (sobre todo en segundo plano), así que no se puede
+        // depender de didUpdateLocations. Cada 30 s:
+        //  1) se registra la última ubicación conocida (kind "tick"), y
+        //  2) se reinician las actualizaciones para forzar una lectura nueva,
+        //     que se registra al llegar (kind "fresh").
+        // El temporizador va en el RunLoop principal en modo .common, igual
+        // que el reenvío de 4 s, que sí funciona en segundo plano.
+        let timer = Timer(timeInterval: Self.selfCheckInterval, repeats: true) { [weak self] _ in
+            self?.selfCheckTick()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        selfCheckTimer = timer
     }
 
     private func stopSelfCheck() {
+        selfCheckTimer?.invalidate()
+        selfCheckTimer = nil
         selfCheckManager?.stopUpdatingLocation()
         selfCheckManager?.delegate = nil
         selfCheckManager = nil
+    }
+
+    private func selfCheckTick() {
+        guard let manager = selfCheckManager else { return }
+        if let location = manager.location {
+            logSelfCheck(location, kind: "tick")
+        } else {
+            log("selfcheck", ["kind": "tick", "error": "no_location"])
+        }
+        logNextUpdate = true
+        manager.stopUpdatingLocation()
+        manager.startUpdatingLocation()
+    }
+
+    private func logSelfCheck(_ location: CLLocation, kind: String) {
+        var distance: CLLocationDistance?
+        if let target = LocationSimulationSession.shared.coordinate {
+            distance = location.distance(from: CLLocation(latitude: target.latitude, longitude: target.longitude))
+        }
+        let mismatch = (distance ?? 0) > Self.mismatchThresholdMeters
+        var fields: [String: Any] = [
+            "kind": kind,
+            "lat": location.coordinate.latitude,
+            "lon": location.coordinate.longitude,
+            "acc": location.horizontalAccuracy,
+            "age_s": Int(Date().timeIntervalSince(location.timestamp)),
+            "mismatch": mismatch
+        ]
+        if let distance { fields["dist_to_sim_m"] = Int(distance) }
+        if let source = location.sourceInformation {
+            fields["simulated"] = source.isSimulatedBySoftware
+            fields["accessory"] = source.isProducedByAccessory
+        }
+        log("selfcheck", fields)
+    }
+
+    private func isMismatch(_ location: CLLocation) -> Bool {
+        guard let target = LocationSimulationSession.shared.coordinate else { return false }
+        let distance = location.distance(from: CLLocation(latitude: target.latitude, longitude: target.longitude))
+        return distance > Self.mismatchThresholdMeters
     }
 
     // MARK: Utilidades
@@ -370,32 +436,17 @@ final class DiagnosticLog: NSObject {
 
 extension DiagnosticLog: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
-
-        var distance: CLLocationDistance?
-        if let target = LocationSimulationSession.shared.coordinate {
-            distance = location.distance(from: CLLocation(latitude: target.latitude, longitude: target.longitude))
-        }
-        let mismatch = (distance ?? 0) > Self.mismatchThresholdMeters
+        guard manager === selfCheckManager, let location = locations.last else { return }
         let now = Date()
-
-        // Registro periódico cada 30 s, o inmediato si no coincide con la simulación.
-        guard mismatch || now.timeIntervalSince(lastSelfCheckLog) >= Self.selfCheckInterval else { return }
-        lastSelfCheckLog = now
-
-        var fields: [String: Any] = [
-            "lat": location.coordinate.latitude,
-            "lon": location.coordinate.longitude,
-            "acc": location.horizontalAccuracy,
-            "age_s": now.timeIntervalSince(location.timestamp),
-            "mismatch": mismatch
-        ]
-        if let distance { fields["dist_to_sim_m"] = Int(distance) }
-        if let source = location.sourceInformation {
-            fields["simulated"] = source.isSimulatedBySoftware
-            fields["accessory"] = source.isProducedByAccessory
+        if logNextUpdate {
+            // Primera lectura tras el arranque o tras cada tic de 30 s.
+            logNextUpdate = false
+            logSelfCheck(location, kind: "fresh")
+        } else if isMismatch(location), now.timeIntervalSince(lastMismatchLog) >= 5 {
+            // Posible filtración: se registra al momento (como mucho cada 5 s).
+            lastMismatchLog = now
+            logSelfCheck(location, kind: "mismatch")
         }
-        log("selfcheck", fields)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

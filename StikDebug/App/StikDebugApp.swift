@@ -35,7 +35,17 @@ struct StikDebugApp: App {
         case .active:
             if shouldAttemptTunnelReconnect {
                 shouldAttemptTunnelReconnect = false
-                startTunnelInBackground(showErrorUI: false)
+                if LocationSimulationSession.shared.isActive {
+                    // La simulación usa su propio túnel y sigue viva (también
+                    // con solo datos móviles). Recrear aquí el túnel general
+                    // falla sin WiFi/modo avión y no aporta nada.
+                    DiagnosticLog.shared.log("tunnel", [
+                        "level": "warning",
+                        "msg": "foreground_reconnect_skipped_sim_active"
+                    ])
+                } else {
+                    startTunnelInBackground(showErrorUI: false)
+                }
             }
         default:
             break
