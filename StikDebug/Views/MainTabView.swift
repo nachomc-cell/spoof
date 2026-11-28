@@ -62,7 +62,7 @@ struct MainTabView: View {
 
             TabView(selection: $selection) {
                 ForEach(AppFeature.mainTabs) { feature in
-                    feature.destination
+                    tabContent(for: feature)
                         .tabItem { Label(feature.title, systemImage: feature.systemImage) }
                         .tag(feature.id)
                 }
@@ -112,6 +112,21 @@ struct MainTabView: View {
                         }
                 }
             }
+        }
+    }
+
+    /// La vista de ubicación pone su barra superior (favoritos, rutas,
+    /// importar y buscador) con .toolbar, que solo se ve dentro de un
+    /// NavigationStack. En StikDebug venía de Herramientas, que ya lo tenía;
+    /// como pestaña hay que dárselo aquí. Ajustes ya trae el suyo.
+    @ViewBuilder
+    private func tabContent(for feature: AppFeature) -> some View {
+        if feature == .location {
+            NavigationStack {
+                feature.destination
+            }
+        } else {
+            feature.destination
         }
     }
 
