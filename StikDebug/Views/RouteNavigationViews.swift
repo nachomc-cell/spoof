@@ -60,6 +60,42 @@ enum RouteFormat {
     }
 }
 
+// MARK: - Liquid Glass (iOS 26+, con alternativa de material en versiones anteriores)
+
+extension View {
+    /// Fondo de Liquid Glass con la forma dada.
+    @ViewBuilder
+    func spoofGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            self.background(.regularMaterial, in: shape)
+        }
+    }
+
+    /// Botón de cristal (o con borde en versiones anteriores).
+    @ViewBuilder
+    func spoofGlassButton(prominent: Bool = false, tint: Color? = nil) -> some View {
+        if #available(iOS 26.0, *) {
+            if prominent {
+                self.buttonStyle(.glassProminent).tint(tint)
+            } else {
+                self.buttonStyle(.glass).tint(tint)
+            }
+        } else {
+            if prominent {
+                self.buttonStyle(.borderedProminent).tint(tint)
+            } else {
+                self.buttonStyle(.bordered).tint(tint)
+            }
+        }
+    }
+}
+
+/// Relleno sutil para secciones dentro de una tarjeta de cristal
+/// (no se anida cristal dentro de cristal).
+private let sectionFill = Color.primary.opacity(0.07)
+
 // MARK: - Cómo llegar
 
 struct RoutePlannerCard: View {
@@ -74,7 +110,6 @@ struct RoutePlannerCard: View {
     let isLoading: Bool
     let speedLimitStatus: String?
     let canStart: Bool
-    let showsAttribution: Bool
     let onEdit: () -> Void
     let onClose: () -> Void
     let onGo: () -> Void
@@ -93,15 +128,9 @@ struct RoutePlannerCard: View {
                     .font(.subheadline)
             }
             resultCard
-            if showsAttribution {
-                Link("Límites de velocidad © colaboradores de OpenStreetMap (ODbL)",
-                     destination: OpenStreetMapSpeedLimitService.copyrightURL)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
         }
         .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
         .onAppear { customText = Self.format(customKmh) }
         .onChange(of: customKmh) { _, value in
             if !customFocused { customText = Self.format(value) }
@@ -109,26 +138,20 @@ struct RoutePlannerCard: View {
     }
 
     private var header: some View {
-        HStack {
-            Button(action: onEdit) {
-                Image(systemName: "magnifyingglass")
-                    .font(.headline)
-                    .frame(width: 40, height: 40)
-                    .background(.thinMaterial, in: Circle())
-            }
-            .accessibilityLabel("Cambiar origen y destino")
-            Spacer()
+        ZStack {
             Text("Cómo llegar").font(.title3.weight(.bold))
-            Spacer()
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.headline)
-                    .frame(width: 40, height: 40)
-                    .background(.thinMaterial, in: Circle())
+            HStack {
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonBorderShape(.circle)
+                .spoofGlassButton()
+                .accessibilityLabel("Cerrar ruta")
             }
-            .accessibilityLabel("Cerrar ruta")
         }
-        .foregroundStyle(.primary)
     }
 
     private var modePicker: some View {
@@ -141,7 +164,7 @@ struct RoutePlannerCard: View {
                         .font(.title3)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(
-                            Capsule().fill(mode == item ? Color.primary.opacity(0.15) : .clear)
+                            Capsule().fill(mode == item ? Color.primary.opacity(0.16) : .clear)
                         )
                 }
                 .buttonStyle(.plain)
@@ -149,7 +172,7 @@ struct RoutePlannerCard: View {
             }
         }
         .padding(4)
-        .background(.thinMaterial, in: Capsule())
+        .background(sectionFill, in: Capsule())
     }
 
     private var endpoints: some View {
@@ -158,7 +181,8 @@ struct RoutePlannerCard: View {
             Divider().padding(.leading, 44)
             endpointRow(icon: "mappin.circle.fill", tint: .red, title: endTitle ?? "Elige el destino")
         }
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(sectionFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(Rectangle())
         .onTapGesture(perform: onEdit)
     }
 
@@ -249,14 +273,14 @@ struct RoutePlannerCard: View {
             Button(action: onGo) {
                 Text("IR")
                     .font(.title2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 76, height: 64)
-                    .background(canStart ? Color.green : Color.gray, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .frame(width: 64, height: 48)
             }
+            .buttonBorderShape(.roundedRectangle(radius: 18))
+            .spoofGlassButton(prominent: true, tint: .green)
             .disabled(!canStart)
         }
         .padding(14)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(sectionFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -291,9 +315,10 @@ struct RouteNavigationCard: View {
                 } label: {
                     Image(systemName: player.isPaused ? "play.fill" : "pause.fill")
                         .font(.title3)
-                        .frame(width: 52, height: 44)
+                        .frame(width: 44, height: 36)
                 }
-                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .spoofGlassButton()
                 .accessibilityLabel(player.isPaused ? "Reanudar" : "Pausa")
 
                 Picker("Velocidad de reproducción", selection: Binding(
@@ -311,22 +336,23 @@ struct RouteNavigationCard: View {
                 } label: {
                     Image(systemName: follow ? "location.north.line.fill" : "location.north.line")
                         .font(.title3)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 36, height: 36)
                 }
-                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .spoofGlassButton()
                 .accessibilityLabel(follow ? "Dejar de seguir" : "Seguir la ruta")
             }
 
             Button(role: .destructive, action: onStop) {
                 Text("Finalizar ruta")
                     .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 36)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .buttonBorderShape(.capsule)
+            .spoofGlassButton(prominent: true, tint: .red)
         }
         .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
     }
 
     private var remainingMinutes: Int { Int((player.remainingTime / 60).rounded()) }
@@ -380,6 +406,6 @@ struct RouteManeuverBanner: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
     }
 }

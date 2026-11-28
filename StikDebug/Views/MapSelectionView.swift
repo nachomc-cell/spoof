@@ -798,11 +798,7 @@ struct LocationSimulationView: View {
                 }
 
             VStack(spacing: 0) {
-                if routePlayer.isActive {
-                    RouteManeuverBanner(player: routePlayer, steps: routeSteps)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
-                } else if !searchCompleter.results.isEmpty {
+                if !routePlayer.isActive && !searchCompleter.results.isEmpty {
                     searchResultsList
                 }
 
@@ -885,6 +881,8 @@ struct LocationSimulationView: View {
             locationConnectionNotice = nil
         }
         .navigationBarTitleDisplayMode(.inline)
+        // Durante la ruta se ocultan el buscador y los botones superiores.
+        .toolbar(routePlayer.isActive ? .hidden : .visible, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarLeading) {
                 Button {
@@ -1209,8 +1207,7 @@ struct LocationSimulationView: View {
                 isLoading: isLoadingRoute,
                 speedLimitStatus: speedLimitStatus,
                 canStart: pairingExists && !isBusy && !isLoadingRoute && routePlan != nil && routeMotionPlan != nil,
-                showsAttribution: currentRouteProfile.speedLimitFactor != nil && routeMotionPlan != nil,
-                onEdit: { showRouteSearch = true },
+                onEdit: { if !isRouteRunning { showRouteSearch = true } },
                 onClose: { if !isRouteRunning { resetRouteSelection() } else { clear() } },
                 onGo: simulateRoute
             )
