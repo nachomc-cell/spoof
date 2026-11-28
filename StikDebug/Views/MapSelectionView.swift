@@ -569,6 +569,14 @@ struct LocationSimulationView: View {
     @State private var routePolyline: MKPolyline?
     @State private var routeMotionPlan: MotionPlan?
     @State private var speedLimitStatus: String?
+    @State private var routeSteps: [RouteStepInfo] = []
+    @State private var importedRouteCoordinates: [CLLocationCoordinate2D]?
+    @State private var routeFallbackSpeed: CLLocationSpeed = 13.4
+    @State private var followRoute = true
+    @AppStorage("route.mode") private var routeModeRaw = TransportMode.car.rawValue
+    @AppStorage("route.customKmh") private var routeCustomKmh = 50.0
+    @AppStorage("route.customBase") private var routeCustomBaseRaw = TransportMode.car.rawValue
+    @AppStorage("route.busStops") private var routeBusStops = false
     @ObservedObject private var routePlayer = RoutePlayer.shared
     @State private var routePlaybackCoordinate: CLLocationCoordinate2D?
     @State private var simulatedCoordinate: CLLocationCoordinate2D?
@@ -642,6 +650,29 @@ struct LocationSimulationView: View {
             return "\(distanceText) • llegada en \(durationText)"
         }
         return distanceText
+    }
+
+    private var routeMode: Binding<TransportMode> {
+        Binding(get: { TransportMode(rawValue: routeModeRaw) ?? .car },
+                set: { routeModeRaw = $0.rawValue })
+    }
+
+    private var routeCustomBase: Binding<TransportMode> {
+        Binding(get: { TransportMode(rawValue: routeCustomBaseRaw) ?? .car },
+                set: { routeCustomBaseRaw = $0.rawValue })
+    }
+
+    /// Perfil elegido en la hoja "Cómo llegar".
+    private var currentRouteProfile: TransportProfile {
+        let mode = TransportMode(rawValue: routeModeRaw) ?? .car
+        switch mode {
+        case .custom:
+            return .custom(speedKmh: routeCustomKmh, base: TransportMode(rawValue: routeCustomBaseRaw) ?? .car)
+        case .bus:
+            return TransportProfile.preset(.bus).withBusStops(routeBusStops)
+        default:
+            return .preset(mode)
+        }
     }
 
     private var routeStatusText: String {
@@ -730,8 +761,13 @@ struct LocationSimulationView: View {
                                 .tint(.red)
                         }
                         if let displayedRouteCoordinate {
-                            Marker("Actual", coordinate: displayedRouteCoordinate)
-                                .tint(.blue)
+                            Annotation("", coordinate: displayedRouteCoordinate) {
+                                Circle()
+                                    .fill(.blue)
+                                    .frame(width: 22, height: 22)
+                                    .overlay(Circle().stroke(.white, lineWidth: 4))
+                                    .shadow(radius: 3)
+                            }
                         }
                     } else if let coordinate {
                         Marker("Punto", coordinate: coordinate)
@@ -762,7 +798,11 @@ struct LocationSimulationView: View {
                 }
 
             VStack(spacing: 0) {
-                if !searchCompleter.results.isEmpty {
+                if routePlayer.isActive {
+                    RouteManeuverBanner(player: routePlayer, steps: routeSteps)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                } else if !searchCompleter.results.isEmpty {
                     searchResultsList
                 }
 
@@ -780,9 +820,8 @@ struct LocationSimulationView: View {
                         pinControls
                     }
                 }
-                .padding(.bottom, 24)
-                .padding(.horizontal, 16)
-                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                .padding(.horizontal, 12)
             }
         }
         .safeAreaInset(edge: .top) {
@@ -825,7 +864,20 @@ struct LocationSimulationView: View {
         .onReceive(routePlayer.$state.receive(on: DispatchQueue.main)) { state in
             guard routePlayer.isActive, let state else { return }
             routePlaybackCoordinate = state.coordinate
+            if followRoute {
+                let distance: CLLocationDistance = state.speed > 20 ? 1500 : (state.speed > 7 ? 900 : 450)
+                withAnimation(.linear(duration: 1)) {
+                    position = .camera(MapCamera(centerCoordinate: state.coordinate,
+                                                 distance: distance,
+                                                 heading: state.course,
+                                                 pitch: 45))
+                }
+            }
         }
+        .onChange(of: routeModeRaw) { _, _ in routeSettingsChanged(routeChanges: true) }
+        .onChange(of: routeCustomBaseRaw) { _, _ in routeSettingsChanged(routeChanges: true) }
+        .onChange(of: routeCustomKmh) { _, _ in routeSettingsChanged(routeChanges: false) }
+        .onChange(of: routeBusStops) { _, _ in routeSettingsChanged(routeChanges: false) }
         .task(id: locationConnectionNotice) {
             guard locationConnectionNotice != nil else { return }
             try? await Task.sleep(for: .seconds(8))
@@ -1078,6 +1130,8 @@ struct LocationSimulationView: View {
 
         let distance = distanceAlong(displayCoordinates)
         let fallbackSpeed = RouteSimulationDefaults.importedRouteFallbackSpeedMetersPerSecond
+        importedRouteCoordinates = displayCoordinates
+        routeSteps = []
         routeStartSelection = RouteSearchSelection(title: "Inicio: \(sourceName)", coordinate: firstCoordinate)
         routeEndSelection = RouteSearchSelection(title: "Fin: \(sourceName)", coordinate: lastCoordinate)
         setRoutePlan(RouteSimulationPlan(
@@ -1134,50 +1188,32 @@ struct LocationSimulationView: View {
         }
     }
 
+    @ViewBuilder
     private var routeControls: some View {
-        VStack(spacing: 10) {
-            Text(routeStatusText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            if isLoadingRoute || isPrefetchingRouteSpeeds {
-                ProgressView()
-                    .controlSize(.small)
-            } else if let routeSummaryText {
-                Text(routeSummaryText)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-            }
-            if let speedLimitStatus {
-                Text(speedLimitStatus)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-
-            routeAttributionLink
-
-            HStack(spacing: 12) {
-                Button("Detener", action: clear)
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .disabled(!pairingExists || isBusy || !hasActiveSimulation)
-
-                Button("Reproducir ruta", action: simulateRoute)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(
-                        !pairingExists ||
-                        isBusy ||
-                        isLoadingRoute ||
-                        isPrefetchingRouteSpeeds ||
-                        routePlan == nil ||
-                        routeMotionPlan == nil
-                    )
-
-                Button("Restablecer", action: resetRouteSelection)
-                    .buttonStyle(.bordered)
-                    .disabled(isBusy || isRouteRunning)
-            }
+        if routePlayer.isActive {
+            RouteNavigationCard(
+                player: routePlayer,
+                modeTitle: currentRouteProfile.mode.title,
+                follow: $followRoute,
+                onStop: clear
+            )
+        } else {
+            RoutePlannerCard(
+                mode: routeMode,
+                customKmh: $routeCustomKmh,
+                customBase: routeCustomBase,
+                busStops: $routeBusStops,
+                startTitle: routeStartSelection?.title,
+                endTitle: routeEndSelection?.title,
+                plan: routeMotionPlan,
+                isLoading: isLoadingRoute,
+                speedLimitStatus: speedLimitStatus,
+                canStart: pairingExists && !isBusy && !isLoadingRoute && routePlan != nil && routeMotionPlan != nil,
+                showsAttribution: currentRouteProfile.speedLimitFactor != nil && routeMotionPlan != nil,
+                onEdit: { showRouteSearch = true },
+                onClose: { if !isRouteRunning { resetRouteSelection() } else { clear() } },
+                onGo: simulateRoute
+            )
         }
     }
 
@@ -1379,6 +1415,8 @@ struct LocationSimulationView: View {
         setRoutePlan(nil)
         routeStartSelection = nil
         routeEndSelection = nil
+        routeSteps = []
+        importedRouteCoordinates = nil
         routeMotionPlan = nil
         speedLimitStatus = nil
         routePlaybackCoordinate = nil
@@ -1409,18 +1447,32 @@ struct LocationSimulationView: View {
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: routeStart))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: routeEnd))
         request.requestsAlternateRoutes = false
-        request.transportType = .automobile
+        let profile = currentRouteProfile
+        request.transportType = profile.routeTransportType
+        importedRouteCoordinates = nil
+        routeSteps = []
 
         routeLoadTask = Task {
             do {
-                let response = try await MKDirections(request: request).calculate()
+                var found = try? await MKDirections(request: request).calculate().routes.first
+                if found == nil, let fallbackType = profile.fallbackTransportType {
+                    // Bici: si Apple no da ruta en bici, se usa la ruta a pie.
+                    request.transportType = fallbackType
+                    found = try await MKDirections(request: request).calculate().routes.first
+                }
                 guard !Task.isCancelled else { return }
-                guard let route = response.routes.first else {
+                guard let route = found else {
                     throw NSError(
                         domain: "RouteSimulation",
                         code: -1,
-                        userInfo: [NSLocalizedDescriptionKey: "No se encontró ninguna ruta en coche."]
+                        userInfo: [NSLocalizedDescriptionKey: "No se encontró ninguna ruta para \(profile.mode.title.lowercased())."]
                     )
+                }
+                var stepStart: CLLocationDistance = 0
+                var steps: [RouteStepInfo] = []
+                for step in route.steps {
+                    steps.append(RouteStepInfo(instruction: step.instructions, startDistance: stepStart))
+                    stepStart += step.distance
                 }
 
                 let displayCoordinates = sampledRouteCoordinates(
@@ -1436,6 +1488,7 @@ struct LocationSimulationView: View {
                 await MainActor.run {
                     guard routeRequestID == requestID else { return }
                     self.setRoutePlan(routePlan)
+                    routeSteps = steps
                     isLoadingRoute = false
                     isPrefetchingRouteSpeeds = true
                     if let routePolyline {
@@ -1477,16 +1530,28 @@ struct LocationSimulationView: View {
     ///    llegar, se sustituye el plan, también si la ruta ya está en marcha.
     private func planRouteSpeeds(displayCoordinates: [CLLocationCoordinate2D], fallbackSpeed: CLLocationSpeed, requestID: UUID) {
         routeSpeedPrefetchTask?.cancel()
-        let quick = quickMotionPlan(displayCoordinates: displayCoordinates, fallbackSpeedMetersPerSecond: fallbackSpeed)
+        routeFallbackSpeed = fallbackSpeed
+        let profile = currentRouteProfile
+        let quick = quickMotionPlan(displayCoordinates: displayCoordinates, fallbackSpeedMetersPerSecond: fallbackSpeed, profile: profile)
         routeMotionPlan = quick
         isPrefetchingRouteSpeeds = false
-        speedLimitStatus = String(format: "Cargando límites de velocidad… (provisional: %.0f km/h)", fallbackSpeed * 3.6)
         logRoutePlan(phase: "quick", plan: quick, report: nil)
+        if RoutePlayer.shared.isActive && simulationSession.routeCoordinates != nil {
+            RoutePlayer.shared.replacePlan(quick)
+        }
+
+        // Andar, bici y personalizado no usan límites de vía.
+        guard profile.speedLimitFactor != nil else {
+            speedLimitStatus = nil
+            return
+        }
+        speedLimitStatus = String(format: "Cargando límites de velocidad… (provisional: %.0f km/h)", fallbackSpeed * profile.fallbackSpeedFactor * 3.6)
 
         routeSpeedPrefetchTask = Task.detached(priority: .utility) {
             let (full, report) = await osmMotionPlan(
                 displayCoordinates: displayCoordinates,
-                fallbackSpeedMetersPerSecond: fallbackSpeed
+                fallbackSpeedMetersPerSecond: fallbackSpeed,
+                profile: profile
             )
             guard !Task.isCancelled else { return }
             await MainActor.run {
@@ -1497,13 +1562,31 @@ struct LocationSimulationView: View {
                     RoutePlayer.shared.replacePlan(full)
                 }
                 if report.ways == 0 {
-                    speedLimitStatus = String(format: "Sin límites de OpenStreetMap (no responde): velocidad media %.0f km/h", fallbackSpeed * 3.6)
+                    speedLimitStatus = String(format: "Sin límites de OpenStreetMap (no responde): velocidad media %.0f km/h", fallbackSpeed * profile.fallbackSpeedFactor * 3.6)
                 } else if report.chunksFailed > 0 {
                     speedLimitStatus = "Límites de velocidad en parte de la ruta (\(report.chunks - report.chunksFailed)/\(report.chunks) tramos)"
                 } else {
                     speedLimitStatus = "Límites de velocidad de OpenStreetMap aplicados"
                 }
             }
+        }
+    }
+
+    /// Cambio de modo, velocidad personalizada o paradas: recalcula la ruta
+    /// (si cambia el tipo de vía de MapKit) o solo las velocidades.
+    private func routeSettingsChanged(routeChanges: Bool) {
+        guard routePlan != nil || importedRouteCoordinates != nil else { return }
+        if let imported = importedRouteCoordinates {
+            let requestID = UUID()
+            routeRequestID = requestID
+            planRouteSpeeds(displayCoordinates: imported, fallbackSpeed: routeFallbackSpeed, requestID: requestID)
+        } else if routeChanges {
+            guard !RoutePlayer.shared.isActive else { return }
+            refreshRoute()
+        } else if let coordinates = routePlan?.displayCoordinates {
+            let requestID = UUID()
+            routeRequestID = requestID
+            planRouteSpeeds(displayCoordinates: coordinates, fallbackSpeed: routeFallbackSpeed, requestID: requestID)
         }
     }
 

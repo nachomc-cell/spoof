@@ -1,0 +1,385 @@
+//
+//  RouteNavigationViews.swift
+//  Spoof
+//
+//  Interfaz de rutas al estilo de Apple Mapas (Fase 2, paso 3):
+//    - RoutePlannerCard: "Cómo llegar" (modo de transporte, origen/destino,
+//      velocidad personalizada, resumen y botón IR).
+//    - RouteNavigationCard: panel inferior durante la ruta (llegada, min, km,
+//      velocidad, pausa, ×1/×2/×5, finalizar).
+//    - RouteManeuverBanner: aviso superior con la siguiente maniobra.
+//
+
+import SwiftUI
+import MapKit
+
+/// Una maniobra de MKRoute con la distancia (m) a la que empieza.
+struct RouteStepInfo: Equatable {
+    let instruction: String
+    let startDistance: CLLocationDistance
+}
+
+enum RouteFormat {
+    static func distance(_ meters: CLLocationDistance) -> String {
+        if meters < 1000 {
+            let rounded = meters < 100 ? (meters / 10).rounded() * 10 : (meters / 50).rounded() * 50
+            return "\(Int(rounded)) m"
+        }
+        return String(format: meters < 10_000 ? "%.1f km" : "%.0f km", meters / 1000)
+            .replacingOccurrences(of: ".", with: ",")
+    }
+
+    static func kilometers(_ meters: CLLocationDistance) -> String {
+        String(format: meters < 10_000 ? "%.1f" : "%.0f", meters / 1000)
+            .replacingOccurrences(of: ".", with: ",")
+    }
+
+    static func duration(_ seconds: TimeInterval) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        if minutes < 60 { return "\(max(minutes, seconds > 0 ? 1 : 0)) min" }
+        return "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    static func clock(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "H:mm"
+        return formatter.string(from: date)
+    }
+
+    /// Icono de flecha según el texto de la maniobra (Mapas en español).
+    static func maneuverIcon(_ instruction: String) -> String {
+        let text = instruction.lowercased()
+        if text.contains("destino") || text.contains("llegar") || text.contains("has llegado") { return "flag.checkered" }
+        if text.contains("rotonda") || text.contains("glorieta") { return "arrow.triangle.turn.up.right.circle" }
+        if text.contains("media vuelta") || text.contains("cambio de sentido") { return "arrow.uturn.left" }
+        if text.contains("ligeramente a la derecha") || text.contains("mantente a la derecha") || text.contains("salida") { return "arrow.up.right" }
+        if text.contains("ligeramente a la izquierda") || text.contains("mantente a la izquierda") { return "arrow.up.left" }
+        if text.contains("derecha") { return "arrow.turn.up.right" }
+        if text.contains("izquierda") { return "arrow.turn.up.left" }
+        return "arrow.up"
+    }
+}
+
+// MARK: - Cómo llegar
+
+struct RoutePlannerCard: View {
+    @Binding var mode: TransportMode
+    @Binding var customKmh: Double
+    @Binding var customBase: TransportMode
+    @Binding var busStops: Bool
+
+    let startTitle: String?
+    let endTitle: String?
+    let plan: MotionPlan?
+    let isLoading: Bool
+    let speedLimitStatus: String?
+    let canStart: Bool
+    let showsAttribution: Bool
+    let onEdit: () -> Void
+    let onClose: () -> Void
+    let onGo: () -> Void
+
+    @State private var customText = ""
+    @FocusState private var customFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            header
+            modePicker
+            endpoints
+            if mode == .custom { customControls }
+            if mode == .bus {
+                Toggle("Paradas (cada ~400 m, 20 s)", isOn: $busStops)
+                    .font(.subheadline)
+            }
+            resultCard
+            if showsAttribution {
+                Link("Límites de velocidad © colaboradores de OpenStreetMap (ODbL)",
+                     destination: OpenStreetMapSpeedLimitService.copyrightURL)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .onAppear { customText = Self.format(customKmh) }
+        .onChange(of: customKmh) { _, value in
+            if !customFocused { customText = Self.format(value) }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Button(action: onEdit) {
+                Image(systemName: "magnifyingglass")
+                    .font(.headline)
+                    .frame(width: 40, height: 40)
+                    .background(.thinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Cambiar origen y destino")
+            Spacer()
+            Text("Cómo llegar").font(.title3.weight(.bold))
+            Spacer()
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.headline)
+                    .frame(width: 40, height: 40)
+                    .background(.thinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Cerrar ruta")
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private var modePicker: some View {
+        HStack(spacing: 4) {
+            ForEach(TransportMode.allCases) { item in
+                Button {
+                    mode = item
+                } label: {
+                    Image(systemName: item.systemImage)
+                        .font(.title3)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(
+                            Capsule().fill(mode == item ? Color.primary.opacity(0.15) : .clear)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+            }
+        }
+        .padding(4)
+        .background(.thinMaterial, in: Capsule())
+    }
+
+    private var endpoints: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            endpointRow(icon: "location.fill", tint: .blue, title: startTitle ?? "Elige el origen")
+            Divider().padding(.leading, 44)
+            endpointRow(icon: "mappin.circle.fill", tint: .red, title: endTitle ?? "Elige el destino")
+        }
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .onTapGesture(perform: onEdit)
+    }
+
+    private func endpointRow(icon: String, tint: Color, title: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(tint).frame(width: 28)
+            Text(title).lineLimit(1)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+    }
+
+    private var customControls: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("Velocidad")
+                Spacer()
+                TextField("50", text: $customText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 70)
+                    .focused($customFocused)
+                    .onSubmit(applyCustomText)
+                    .onChange(of: customFocused) { _, focused in
+                        if !focused { applyCustomText() }
+                    }
+                Text("km/h").foregroundStyle(.secondary)
+            }
+            Slider(value: $customKmh, in: TransportProfile.customSpeedRangeKmh, step: 1)
+            HStack {
+                Text("Ruta")
+                Spacer()
+                Picker("Ruta", selection: $customBase) {
+                    Text("A pie").tag(TransportMode.walk)
+                    Text("Bici").tag(TransportMode.bike)
+                    Text("Coche").tag(TransportMode.car)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 220)
+            }
+        }
+        .font(.subheadline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Aceptar") { customFocused = false }
+            }
+        }
+    }
+
+    private func applyCustomText() {
+        let normalized = customText.replacingOccurrences(of: ",", with: ".")
+        if let value = Double(normalized) {
+            let range = TransportProfile.customSpeedRangeKmh
+            customKmh = min(max(value.rounded(), range.lowerBound), range.upperBound)
+        }
+        customText = Self.format(customKmh)
+    }
+
+    private static func format(_ value: Double) -> String { String(Int(value.rounded())) }
+
+    private var resultCard: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 4) {
+                if isLoading || plan == nil {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(startTitle == nil || endTitle == nil ? "Elige origen y destino" : "Calculando ruta…")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if let plan {
+                    Text(RouteFormat.duration(plan.duration))
+                        .font(.title.weight(.bold))
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text("Llegada: \(RouteFormat.clock(context.date.addingTimeInterval(plan.duration))) · \(RouteFormat.distance(plan.distance)) · \(Int((plan.averageSpeed * 3.6).rounded())) km/h de media")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let speedLimitStatus {
+                        Text(speedLimitStatus)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            Button(action: onGo) {
+                Text("IR")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 76, height: 64)
+                    .background(canStart ? Color.green : Color.gray, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .disabled(!canStart)
+        }
+        .padding(14)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+// MARK: - Navegación
+
+struct RouteNavigationCard: View {
+    @ObservedObject var player: RoutePlayer
+    let modeTitle: String
+    @Binding var follow: Bool
+    let onStop: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                metric(value: RouteFormat.clock(Date().addingTimeInterval(player.remainingTime)), label: "Llegada")
+                metric(value: minutesValue, label: minutesLabel)
+                metric(value: RouteFormat.kilometers(player.remainingDistance), label: "km")
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "speedometer")
+                Text("\(Int(((player.state?.speed ?? 0) * 3.6).rounded())) km/h · \(modeTitle)")
+                if player.state?.isDwelling == true { Text("· en parada") }
+                if player.isPaused { Text("· en pausa").foregroundStyle(.orange) }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                Button {
+                    player.isPaused ? player.resume() : player.pause()
+                } label: {
+                    Image(systemName: player.isPaused ? "play.fill" : "pause.fill")
+                        .font(.title3)
+                        .frame(width: 52, height: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(player.isPaused ? "Reanudar" : "Pausa")
+
+                Picker("Velocidad de reproducción", selection: Binding(
+                    get: { player.multiplier },
+                    set: { player.setMultiplier($0) }
+                )) {
+                    ForEach(RoutePlayer.allowedMultipliers, id: \.self) { value in
+                        Text("×\(Int(value))").tag(value)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Button {
+                    follow.toggle()
+                } label: {
+                    Image(systemName: follow ? "location.north.line.fill" : "location.north.line")
+                        .font(.title3)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(follow ? "Dejar de seguir" : "Seguir la ruta")
+            }
+
+            Button(role: .destructive, action: onStop) {
+                Text("Finalizar ruta")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+
+    private var remainingMinutes: Int { Int((player.remainingTime / 60).rounded()) }
+
+    private var minutesValue: String {
+        remainingMinutes >= 60 ? "\(remainingMinutes / 60):\(String(format: "%02d", remainingMinutes % 60))" : "\(remainingMinutes)"
+    }
+
+    private var minutesLabel: String { remainingMinutes >= 60 ? "h" : "min" }
+
+    private func metric(value: String, label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(label).font(.headline).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct RouteManeuverBanner: View {
+    @ObservedObject var player: RoutePlayer
+    let steps: [RouteStepInfo]
+
+    var body: some View {
+        let distance = player.state?.distance ?? 0
+        let upcoming = steps.filter { $0.startDistance > distance + 1 && !$0.instruction.isEmpty }
+        HStack(spacing: 16) {
+            if let next = upcoming.first {
+                Image(systemName: RouteFormat.maneuverIcon(next.instruction))
+                    .font(.system(size: 40, weight: .bold))
+                    .frame(width: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(RouteFormat.distance(next.startDistance - distance))
+                        .font(.system(size: 30, weight: .bold))
+                    Text(next.instruction)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            } else {
+                Image(systemName: "flag.checkered")
+                    .font(.system(size: 36, weight: .bold))
+                    .frame(width: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(RouteFormat.distance(player.remainingDistance))
+                        .font(.system(size: 30, weight: .bold))
+                    Text("Destino").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+}
