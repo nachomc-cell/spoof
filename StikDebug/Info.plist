@@ -8,11 +8,10 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.stik.stikdebug.enableJIT</string>
+			<string>com.spoof.geo.url</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>stikdebug</string>
-				<string>stikjit</string>
+				<string>wpx</string>
 			</array>
 		</dict>
 	</array>

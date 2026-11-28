@@ -732,6 +732,7 @@ struct LocationSimulationView: View {
         tunnel.isConnected && !tunnel.isStarting && tunnel.lastError == nil && connectionErrorMessage == nil
     }
     @ObservedObject private var simulationSession = LocationSimulationSession.shared
+    @ObservedObject private var connectFlow = ConnectFlow.shared
     @State private var coordinate: CLLocationCoordinate2D?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
 
@@ -964,9 +965,11 @@ struct LocationSimulationView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
+            if connectFlow.isActive || locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
                 Group {
-                    if let notice = locationConnectionNotice {
+                    if connectFlow.isActive {
+                        ConnectFlowBanner(flow: connectFlow)
+                    } else if let notice = locationConnectionNotice {
                         Label(notice, systemImage: "airplane")
                             .font(.subheadline)
                             .foregroundStyle(.green)
@@ -990,6 +993,9 @@ struct LocationSimulationView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .locationTunnelConnected).receive(on: DispatchQueue.main)) { notification in
             locationConnectionNotice = notification.object as? String
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .connectFlowReady).receive(on: DispatchQueue.main)) { _ in
+            runPendingFlowSimulation()
         }
         .task(id: locationConnectionNotice) {
             guard locationConnectionNotice != nil else { return }
@@ -1077,7 +1083,10 @@ struct LocationSimulationView: View {
             // Sin la pestaña JIT, el túnel general (y el montaje de la DDI)
             // se arranca aquí. Con una simulación activa no se toca: la
             // simulación usa su propio túnel.
-            if !simulationSession.isActive && !tunnel.isConnected && !tunnel.isStarting {
+            // Con solo datos móviles no se intenta (fallaría y mostraría un
+            // error): el túnel se abre en el flujo del modo avión.
+            if !simulationSession.isActive && !tunnel.isConnected && !tunnel.isStarting
+                && !ConnectFlow.shared.shouldUseAirplaneFlow() {
                 startTunnelInBackground()
             }
             if let routeCoordinates = simulationSession.routeCoordinates {
@@ -1355,17 +1364,59 @@ struct LocationSimulationView: View {
 
     private func simulate() {
         guard pairingExists, let coord = coordinate, !isBusy else { return }
+        // Elegir y luego conectar: con solo datos móviles el túnel no se puede
+        // abrir, así que se guarda el punto y se hace el truco del modo avión.
+        // Con una simulación ya activa no hace falta: la sesión abierta
+        // acepta coordenadas nuevas también con datos móviles.
+        if !simulationSession.isActive, ConnectFlow.shared.shouldUseAirplaneFlow() {
+            ConnectFlow.shared.begin(coordinate: coord)
+            return
+        }
+        performSimulate(coord)
+    }
+
+    private func performSimulate(_ coord: CLLocationCoordinate2D, fromFlow: Bool = false) {
         runLocationCommand(
             errorTitle: "Error en la simulación",
             errorMessage: { code in
                 "No se pudo simular la ubicación (error \(code)). Comprueba que el dispositivo está conectado y la DDI montada."
             },
-            operation: { locationUpdateCode(for: coord) }
+            operation: { locationUpdateCode(for: coord) },
+            onFailure: { code in
+                if fromFlow { ConnectFlow.shared.connectFailed(code: code) }
+            }
         ) {
             routePlaybackCoordinate = nil
             beginBackgroundTask()
             LocationSimulationSession.shared.clearRoute()
             startResendLoop(with: coord)
+            if fromFlow { ConnectFlow.shared.connectSucceeded() }
+        }
+    }
+
+    /// El flujo ya está sin datos móviles: se asegura el túnel general (que
+    /// monta la DDI si hace falta, p. ej. tras reiniciar) y se envía el punto.
+    private func runPendingFlowSimulation() {
+        guard let coord = ConnectFlow.shared.pendingCoordinate else { return }
+        Task { @MainActor in
+            if !tunnel.isConnected && !tunnel.isStarting {
+                startTunnelInBackground(showErrorUI: false)
+            }
+            var waited = 0.0
+            while waited < 15, !tunnel.isConnected {
+                try? await Task.sleep(for: .milliseconds(500)); waited += 0.5
+            }
+            var ddiWait = 0.0
+            while tunnel.isConnected, ddiWait < 6, !MountingProgress.shared.coolisMounted {
+                try? await Task.sleep(for: .milliseconds(500)); ddiWait += 0.5
+            }
+            DiagnosticLog.shared.log("flow", [
+                "step": "pre_simulate",
+                "tunnel": tunnel.isConnected,
+                "ddi": MountingProgress.shared.coolisMounted,
+                "waited_s": waited + ddiWait
+            ])
+            performSimulate(coord, fromFlow: true)
         }
     }
 
@@ -1400,6 +1451,7 @@ struct LocationSimulationView: View {
         errorTitle: String,
         errorMessage: @escaping (Int32) -> String,
         operation: @escaping () -> Int32,
+        onFailure: ((Int32) -> Void)? = nil,
         onSuccess: @escaping () -> Void
     ) {
         isBusy = true
@@ -1416,6 +1468,7 @@ struct LocationSimulationView: View {
                     connectionErrorMessage = "Código \(code): \(alertMessage)"
                     locationConnectionNotice = nil
                     showAlert = true
+                    onFailure?(code)
                 }
             }
         }

@@ -152,6 +152,8 @@ struct MainTabView: View {
             }
         case "clear-location", "stop-location":
             pendingLocationAction = .clear
+        case "flow":
+            ConnectFlow.shared.handleCallback(url)
         default:
             break
         }
@@ -173,7 +175,7 @@ struct MainTabView: View {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
                 title: "Enlace de ubicación no válido".localized,
-                message: "Usa stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                message: "Usa wpx://simulate-location?lat=37.3349&lon=-122.0090",
                 showOk: true
             )
             return
@@ -204,7 +206,7 @@ struct MainTabView: View {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
                 title: "Enlace de ubicación no válido".localized,
-                message: "Usa stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                message: "Usa wpx://simulate-location?lat=37.3349&lon=-122.0090",
                 showOk: true
             )
             return

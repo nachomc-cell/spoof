@@ -14,6 +14,9 @@ private enum SettingsLinks {
 
 struct SettingsView: View {
     @StateObject private var onDevicePairing = OnDevicePairingService.shared
+    @AppStorage(ConnectFlow.Keys.useShortcuts) private var useAirplaneShortcuts = false
+    @AppStorage(ConnectFlow.Keys.onShortcutName) private var airplaneOnShortcutName = ""
+    @AppStorage(ConnectFlow.Keys.offShortcutName) private var airplaneOffShortcutName = ""
     @AppStorage(UserDefaults.Keys.txmOverride) private var overrideTXMDetection = false
     @AppStorage(UserDefaults.Keys.confirmExternalJITRequests) private var confirmExternalJITRequests = true
     @AppStorage("keepAliveAudio") private var keepAliveAudio = true
@@ -121,6 +124,40 @@ struct SettingsView: View {
 
                 } header: {
                     Text("Mantener activa en segundo plano")
+                }
+
+                Section {
+                    Toggle(isOn: $useAirplaneShortcuts) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Usar Atajos")
+                            Text("Activa y desactiva el modo avión solo cuando hay que conectar con datos móviles.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if useAirplaneShortcuts {
+                        HStack {
+                            Text("Activar")
+                            Spacer()
+                            TextField(ConnectFlow.defaultOnShortcutName, text: $airplaneOnShortcutName)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundStyle(.secondary)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled(true)
+                        }
+                        HStack {
+                            Text("Desactivar")
+                            Spacer()
+                            TextField(ConnectFlow.defaultOffShortcutName, text: $airplaneOffShortcutName)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundStyle(.secondary)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled(true)
+                        }
+                    }
+                } header: {
+                    Text("Modo avión automático")
+                } footer: {
+                    Text("Crea en la app Atajos dos atajos con la acción de modo avión: uno que lo active y otro que lo desactive, con los nombres de arriba. Sin Atajos, Spoof te pedirá que lo actives a mano y conectará sola en cuanto lo detecte.")
                 }
 
                 Section("Diagnóstico") {
@@ -391,7 +428,7 @@ private struct KeyboardTapDismissal: UIViewRepresentable {
 func connectLocalDevVPN() {
     let callbackScheme = ProcessInfo.processInfo.environment["LC_HOME_PATH"] != nil
         ? "livecontainer"
-        : "stikdebug"
+        : ConnectFlow.urlScheme
     guard let url = URL(string: "localdevvpn://enable?scheme=\(callbackScheme)") else { return }
     UIApplication.shared.open(url, options: [:]) { opened in
         if !opened {
