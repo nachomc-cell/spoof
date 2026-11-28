@@ -1,0 +1,417 @@
+//
+//  DiagnosticLog.swift
+//  Spoof
+//
+//  Registro de diagnóstico persistente (JSON Lines, un archivo por día).
+//  Carpeta: Documents/diag/AAAA-MM-DD.jsonl (visible en la app Archivos).
+//
+//  Eventos ("ev"):
+//    boot        arranque de la app (versión, iOS, modelo, zona horaria)
+//    send        cada envío de coordenada (incluye el reenvío de cada 4 s)
+//    clear       borrado de la simulación (volver a la ubicación real)
+//    ffi_error   error de idevice en una etapa concreta (tunnel, rsd, dvt, set, reuse)
+//    dvt_open    se ha abierto una sesión DVT nueva (conexión o reconexión)
+//    net         cambio de red (NWPathMonitor)
+//    tunnel      cambio de estado del túnel general
+//    ddi         cambio de estado de la DDI montada
+//    sim         la simulación se activa o se desactiva / cambia la coordenada
+//    app         primer plano / segundo plano / pantalla bloqueada o desbloqueada
+//    audio       interrupciones del audio silencioso que mantiene viva la app
+//    selfcheck   lo que lee ESTA app por CoreLocation mientras simula
+//    loc_auth    cambio de autorización de ubicación
+//
+//  ATENCIÓN: el evento "selfcheck" puede contener tu ubicación REAL.
+//  No compartas el registro en público.
+//
+
+import Foundation
+import Network
+import UIKit
+import CoreLocation
+import AVFoundation
+import Combine
+import idevice
+
+// MARK: - Envoltorios de las funciones de simulación
+
+/// Sustituye a la función original (renombrada a `simulate_location_raw`
+/// en IdeviceFFIBridge.swift). Todos los llamadores existentes siguen
+/// usando este nombre, así que cada envío queda registrado.
+func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Double, _ pairingFile: String) -> Int32 {
+    let started = Date()
+    let code = simulate_location_raw(deviceIP, latitude, longitude, pairingFile)
+    DiagnosticLog.shared.log("send", [
+        "lat": latitude,
+        "lon": longitude,
+        "code": Int(code),
+        "result": DiagnosticLog.locationStatusName(code),
+        "ms": Int(Date().timeIntervalSince(started) * 1000)
+    ])
+    return code
+}
+
+/// Sustituye a la función original (renombrada a `clear_simulated_location_raw`).
+func clear_simulated_location() -> Int32 {
+    let code = clear_simulated_location_raw()
+    DiagnosticLog.shared.log("clear", [
+        "code": Int(code),
+        "result": code == 0 ? "ok" : "clear_failed"
+    ])
+    return code
+}
+
+// MARK: - Registro
+
+final class DiagnosticLog: NSObject {
+    static let shared = DiagnosticLog()
+
+    /// Días de registro que se conservan.
+    static let retentionDays = 14
+
+    let directoryURL: URL = URL.documentsDirectory.appendingPathComponent("diag", isDirectory: true)
+
+    private let queue = DispatchQueue(label: "spoof.diagnostic-log", qos: .utility)
+    private var handle: FileHandle?
+    private var handleDay: String?
+    private var started = false
+
+    private let pathMonitor = NWPathMonitor()
+    private var cancellables = Set<AnyCancellable>()
+
+    // Comprobación propia de CoreLocation (solo mientras hay simulación activa).
+    private var selfCheckManager: CLLocationManager?
+    private var lastSelfCheckLog: Date = .distantPast
+    static let selfCheckInterval: TimeInterval = 30
+    /// Si lo que lee la app se aleja más de esto de la coordenada simulada,
+    /// se registra al momento (posible filtración de la ubicación real).
+    static let mismatchThresholdMeters: CLLocationDistance = 1000
+
+    private let timestampFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        f.timeZone = .current
+        return f
+    }()
+
+    private let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private override init() {
+        super.init()
+    }
+
+    // MARK: Arranque
+
+    /// Se llama una vez desde AppBootstrapper.configure().
+    func start() {
+        guard !started else { return }
+        started = true
+
+        queue.async { self.purgeOldFiles() }
+
+        log("boot", [
+            "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?",
+            "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?",
+            "bundle": Bundle.main.bundleIdentifier ?? "?",
+            "ios": UIDevice.current.systemVersion,
+            "model": Self.machineIdentifier(),
+            "tz": TimeZone.current.identifier
+        ])
+
+        startNetworkMonitor()
+        observeAppState()
+        observeAudio()
+        DispatchQueue.main.async { self.observeSessionAndTunnel() }
+    }
+
+    // MARK: Escritura
+
+    /// Añade una línea al registro. Seguro desde cualquier hilo.
+    func log(_ event: String, _ fields: [String: Any] = [:]) {
+        let now = Date()
+        let appState = Self.currentAppStateName()
+        queue.async {
+            var record = fields
+            record["t"] = self.timestampFormatter.string(from: now)
+            record["ev"] = event
+            if record["app"] == nil, let appState { record["app"] = appState }
+            guard JSONSerialization.isValidJSONObject(record),
+                  var data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) else {
+                return
+            }
+            data.append(0x0A) // salto de línea
+            self.write(data, day: self.dayFormatter.string(from: now))
+        }
+    }
+
+    /// Registra un error de idevice SIN liberarlo (quien llama sigue
+    /// llamando a idevice_error_free después).
+    func ffiError(_ stage: String, _ error: UnsafeMutablePointer<IdeviceFfiError>?) {
+        guard let error else { return }
+        let message = error.pointee.message.map { String(cString: $0) } ?? ""
+        log("ffi_error", [
+            "stage": stage,
+            "code": Int(error.pointee.code),
+            "sub": Int(error.pointee.sub_code),
+            "msg": message
+        ])
+    }
+
+    /// Archivos de registro, del más reciente al más antiguo.
+    func logFiles() -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: nil
+        )) ?? []
+        return files
+            .filter { $0.pathExtension == "jsonl" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    private func write(_ data: Data, day: String) {
+        if handleDay != day || handle == nil {
+            try? handle?.close()
+            handle = nil
+            handleDay = day
+            let fm = FileManager.default
+            try? fm.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+            let url = directoryURL.appendingPathComponent("\(day).jsonl")
+            if !fm.fileExists(atPath: url.path) {
+                // Escribible con la pantalla bloqueada (tras el primer desbloqueo).
+                fm.createFile(
+                    atPath: url.path,
+                    contents: nil,
+                    attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+                )
+            }
+            handle = try? FileHandle(forWritingTo: url)
+            _ = try? handle?.seekToEnd()
+        }
+        try? handle?.write(contentsOf: data)
+    }
+
+    private func purgeOldFiles() {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -Self.retentionDays, to: Date()) ?? .distantPast
+        let cutoffName = dayFormatter.string(from: cutoff)
+        for url in logFiles() where url.deletingPathExtension().lastPathComponent < cutoffName {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    // MARK: Red
+
+    private func startNetworkMonitor() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let status: String
+            switch path.status {
+            case .satisfied: status = "satisfied"
+            case .unsatisfied: status = "unsatisfied"
+            case .requiresConnection: status = "requiresConnection"
+            @unknown default: status = "unknown"
+            }
+            self?.log("net", [
+                "status": status,
+                "wifi": path.usesInterfaceType(.wifi),
+                "cellular": path.usesInterfaceType(.cellular),
+                "other": path.usesInterfaceType(.other),
+                "expensive": path.isExpensive,
+                "constrained": path.isConstrained,
+                "ifaces": path.availableInterfaces.map { $0.name }
+            ])
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "spoof.diagnostic-net"))
+    }
+
+    // MARK: Estado de la app
+
+    private func observeAppState() {
+        let center = NotificationCenter.default
+        let events: [(Notification.Name, String)] = [
+            (UIApplication.didBecomeActiveNotification, "active"),
+            (UIApplication.willResignActiveNotification, "resign_active"),
+            (UIApplication.didEnterBackgroundNotification, "background"),
+            (UIApplication.willEnterForegroundNotification, "foreground"),
+            (UIApplication.protectedDataWillBecomeUnavailableNotification, "locked"),
+            (UIApplication.protectedDataDidBecomeAvailableNotification, "unlocked"),
+            (UIApplication.didReceiveMemoryWarningNotification, "memory_warning"),
+            (UIApplication.willTerminateNotification, "terminate")
+        ]
+        for (name, label) in events {
+            center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.log("app", ["state": label])
+            }
+        }
+    }
+
+    private static func currentAppStateName() -> String? {
+        guard Thread.isMainThread else { return nil }
+        switch UIApplication.shared.applicationState {
+        case .active: return "fg"
+        case .inactive: return "inactive"
+        case .background: return "bg"
+        @unknown default: return "unknown"
+        }
+    }
+
+    // MARK: Audio
+
+    private func observeAudio() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            self?.log("audio", ["type": type == .began ? "interruption_began" : "interruption_ended"])
+        }
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.log("audio", ["type": "media_services_reset"])
+        }
+    }
+
+    // MARK: Sesión de simulación, túnel y DDI
+
+    private func observeSessionAndTunnel() {
+        let session = LocationSimulationSession.shared
+        session.$isActive
+            .removeDuplicates()
+            .sink { [weak self] active in
+                self?.log("sim", ["active": active])
+                if active { self?.startSelfCheck() } else { self?.stopSelfCheck() }
+            }
+            .store(in: &cancellables)
+
+        session.$coordinate
+            .compactMap { $0 }
+            .removeDuplicates { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
+            .sink { [weak self] c in
+                self?.log("sim", ["target_lat": c.latitude, "target_lon": c.longitude])
+            }
+            .store(in: &cancellables)
+
+        let tunnel = TunnelManager.shared
+        tunnel.$isConnected
+            .removeDuplicates()
+            .sink { [weak self] connected in
+                self?.log("tunnel", ["connected": connected])
+            }
+            .store(in: &cancellables)
+
+        tunnel.$lastError
+            .compactMap { $0 }
+            .sink { [weak self] error in
+                self?.log("tunnel", [
+                    "error_code": error.code,
+                    "error_domain": error.domain,
+                    "msg": error.localizedDescription
+                ])
+            }
+            .store(in: &cancellables)
+
+        MountingProgress.shared.$coolisMounted
+            .removeDuplicates()
+            .sink { [weak self] mounted in
+                self?.log("ddi", ["mounted": mounted])
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: Comprobación propia (selfcheck)
+
+    private func startSelfCheck() {
+        guard selfCheckManager == nil else { return }
+        let manager = CLLocationManager()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = kCLDistanceFilterNone
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.allowsBackgroundLocationUpdates = true
+        selfCheckManager = manager
+        lastSelfCheckLog = .distantPast
+        manager.startUpdatingLocation()
+    }
+
+    private func stopSelfCheck() {
+        selfCheckManager?.stopUpdatingLocation()
+        selfCheckManager?.delegate = nil
+        selfCheckManager = nil
+    }
+
+    // MARK: Utilidades
+
+    static func locationStatusName(_ code: Int32) -> String {
+        // Mismos valores que LocationSimulationStatus en IdeviceFFIBridge.swift
+        switch code {
+        case 0: return "ok"
+        case 1: return "invalid_ip"
+        case 2: return "pairing_read"
+        case 3: return "tunnel_create"
+        case 9: return "remote_server"
+        case 10: return "dvt_location_service"
+        case 11: return "location_set"
+        case 12: return "location_clear"
+        default: return "code_\(code)"
+        }
+    }
+
+    private static func machineIdentifier() -> String {
+        var info = utsname()
+        uname(&info)
+        return withUnsafePointer(to: &info.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
+    }
+}
+
+// MARK: - CLLocationManagerDelegate
+
+extension DiagnosticLog: CLLocationManagerDelegate {
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+
+        var distance: CLLocationDistance?
+        if let target = LocationSimulationSession.shared.coordinate {
+            distance = location.distance(from: CLLocation(latitude: target.latitude, longitude: target.longitude))
+        }
+        let mismatch = (distance ?? 0) > Self.mismatchThresholdMeters
+        let now = Date()
+
+        // Registro periódico cada 30 s, o inmediato si no coincide con la simulación.
+        guard mismatch || now.timeIntervalSince(lastSelfCheckLog) >= Self.selfCheckInterval else { return }
+        lastSelfCheckLog = now
+
+        var fields: [String: Any] = [
+            "lat": location.coordinate.latitude,
+            "lon": location.coordinate.longitude,
+            "acc": location.horizontalAccuracy,
+            "age_s": now.timeIntervalSince(location.timestamp),
+            "mismatch": mismatch
+        ]
+        if let distance { fields["dist_to_sim_m"] = Int(distance) }
+        if let source = location.sourceInformation {
+            fields["simulated"] = source.isSimulatedBySoftware
+            fields["accessory"] = source.isProducedByAccessory
+        }
+        log("selfcheck", fields)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        log("selfcheck", ["error": error.localizedDescription])
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status: String
+        switch manager.authorizationStatus {
+        case .notDetermined: status = "notDetermined"
+        case .restricted: status = "restricted"
+        case .denied: status = "denied"
+        case .authorizedAlways: status = "always"
+        case .authorizedWhenInUse: status = "whenInUse"
+        @unknown default: status = "unknown"
+        }
+        log("loc_auth", ["status": status])
+    }
+}

@@ -834,9 +834,10 @@ enum LocationSimulationCommandQueue {
     static let shared = DispatchQueue(label: "com.stik.location-sim", qos: .userInitiated)
 }
 
-func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Double, _ pairingFile: String) -> Int32 {
+func simulate_location_raw(_ deviceIP: String, _ latitude: Double, _ longitude: Double, _ pairingFile: String) -> Int32 {
     if let locationSimulation = LocationSimulationState.locationSimulation {
         if let ffiError = location_simulation_set(locationSimulation, latitude, longitude) {
+            DiagnosticLog.shared.ffiError("reuse", ffiError)
             idevice_error_free(ffiError)
             LocationSimulationState.cleanup()
         } else {
@@ -882,6 +883,7 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
     }
 
     if let providerError {
+        DiagnosticLog.shared.ffiError("tunnel", providerError)
         idevice_error_free(providerError)
         LocationSimulationState.cleanup()
         return LocationSimulationStatus.providerCreate
@@ -893,6 +895,7 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
         &LocationSimulationState.remoteServer
     )
     if let remoteServerError {
+        DiagnosticLog.shared.ffiError("rsd", remoteServerError)
         idevice_error_free(remoteServerError)
         LocationSimulationState.cleanup()
         return LocationSimulationStatus.remoteServer
@@ -903,6 +906,7 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
         &LocationSimulationState.locationSimulation
     )
     if let locationSimulationError {
+        DiagnosticLog.shared.ffiError("dvt", locationSimulationError)
         idevice_error_free(locationSimulationError)
         LocationSimulationState.cleanup()
         return LocationSimulationStatus.locationSimulation
@@ -916,6 +920,7 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
         longitude
     )
     if let locationSetError {
+        DiagnosticLog.shared.ffiError("set", locationSetError)
         idevice_error_free(locationSetError)
         LocationSimulationState.cleanup()
         return LocationSimulationStatus.locationSet
@@ -924,10 +929,11 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
     let conditions = deviceIP == DeviceConnectionContext.defaultTargetIPAddress ? ConnectionDiagnostics.networkConditions() : nil
     let notice = ConnectionDiagnostics.connectedNotice(targetIP: deviceIP, conditions: conditions)
     NotificationCenter.default.post(name: .locationTunnelConnected, object: notice)
+    DiagnosticLog.shared.log("dvt_open", ["notice": notice ?? ""])
     return LocationSimulationStatus.ok
 }
 
-func clear_simulated_location() -> Int32 {
+func clear_simulated_location_raw() -> Int32 {
     guard let locationSimulation = LocationSimulationState.locationSimulation else {
         return LocationSimulationStatus.locationClear
     }
