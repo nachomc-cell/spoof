@@ -95,3 +95,6 @@ iOSInjectionProject/
 .DS_Store
 .vscode/settings.json
 .vscode 
+
+# Repo de distribución (fuente de SideStore), aparte
+spoof-dist/
