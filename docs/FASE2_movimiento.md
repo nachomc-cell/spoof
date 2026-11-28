@@ -91,7 +91,7 @@ vmax[i] = min( crucero_del_perfil,
 ```
 
 ### 4.3 Reducción en curvas
-1. Para cada punto se toman el punto ~15 m antes y el ~15 m después.
+1. Para cada punto se toman el punto ~15 m antes y el ~15 m después, y también a ~7,5 m; se usa el menor radio (la ventana corta capta los giros de cruce).
 2. El **radio de curvatura** *R* es el de la circunferencia que pasa por esos tres puntos:
    `R = (a · b · c) / (4 · área del triángulo)`. En línea recta, *R* → ∞.
 3. Velocidad máxima en curva: **`v_curva = √(a_lat · R)`**, acotada entre la mínima en curva del perfil y la de crucero.
@@ -122,7 +122,7 @@ Ejemplo de coche: de 0 a 50 km/h necesita ~48 m y ~7 s; para frenar de 50 a 20 k
 Si se activan, cada ~400 m se fija `vmax = 0` en ese punto. Las dos pasadas generan solas la frenada y la arrancada, y se añade el tiempo de parada (20 s) en la tabla de tiempos.
 
 ### 4.6 De velocidad a tiempo
-Con *v(s)* se integra el tiempo de cada tramo: `Δt = 2 · Δs / (v[i] + v[i+1])`, más las paradas. Así se obtiene la tabla *s → t*, la **duración total (ETA propia)** y la función inversa *t → s* para el reproductor.
+Con *v(s)* se integra el tiempo de cada tramo (≈5 m): el cambio de velocidad se hace con la aceleración o el frenado del perfil y el resto del tramo va a velocidad constante (acelerar al principio del tramo, frenar al final), más las paradas. Así el tiempo es exacto también a velocidades muy bajas. Así se obtiene la tabla *s → t*, la **duración total (ETA propia)** y la función inversa *t → s* para el reproductor.
 
 ---
 
