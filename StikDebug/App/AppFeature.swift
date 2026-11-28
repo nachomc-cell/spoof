@@ -40,9 +40,9 @@ enum AppFeature: String, CaseIterable, Identifiable {
         case .processes:
             return "Processes"
         case .location:
-            return "Location"
+            return "Ubicación"
         case .settings:
-            return "Settings"
+            return "Ajustes"
         }
     }
 
@@ -65,16 +65,16 @@ enum AppFeature: String, CaseIterable, Identifiable {
         case .processes:
             return "Inspect running apps"
         case .location:
-            return "Simulate GPS location"
+            return "Simular ubicación GPS"
         case .settings:
-            return "Configure StikDebug"
+            return "Configurar Spoof"
         }
     }
 
     var toolTitle: LocalizedStringKey {
         switch self {
         case .location:
-            return "Location Simulation"
+            return "Simulación de ubicación"
         default:
             return title
         }
@@ -133,6 +133,6 @@ enum AppFeature: String, CaseIterable, Identifiable {
 }
 
 extension AppFeature {
-    static let mainTabs: [AppFeature] = [.home, .tools, .settings]
+    static let mainTabs: [AppFeature] = [.location, .settings]
     static let toolList: [AppFeature] = [.launchApps, .scripts, .console, .deviceInfo, .profiles, .processes, .location]
 }

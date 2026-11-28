@@ -30,7 +30,7 @@ struct SettingsView: View {
     @FocusState private var focusedConnectionField: ConnectionField?
     @State private var targetDeviceIPInput = ""
     @State private var remotePairingPortInput = ""
-    @State private var automaticPortPlaceholder = "Discovering…"
+    @State private var automaticPortPlaceholder = "Buscando…"
     @State private var isShowingPairingFilePicker = false
     @State private var isImportingFile = false
     @State private var pairingImportMessage: (text: String, isError: Bool)?
@@ -52,11 +52,11 @@ struct SettingsView: View {
                     HStack {
                         Spacer()
                         VStack(spacing: 12) {
-                            Image("StikDebug")
+                            Image("Spoof")
                                 .resizable().aspectRatio(contentMode: .fit)
                                 .frame(width: 80, height: 80)
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            Text("StikDebug").font(.title2.weight(.semibold))
+                            Text("Spoof").font(.title2.weight(.semibold))
                         }
                         Spacer()
                     }
@@ -64,23 +64,17 @@ struct SettingsView: View {
                     .padding(.vertical, 8)
                 }
 
-                Section {
-                    Link(destination: SettingsLinks.githubStars) {
-                        Label("Star on GitHub", systemImage: "star")
-                    }
-                }
-
-                Section("Pairing File") {
+                Section("Emparejamiento") {
                     NavigationLink {
                         OnDevicePairingView(service: onDevicePairing)
                     } label: {
-                        Label("Pair a Device", systemImage: "iphone.and.arrow.forward")
+                        Label("Emparejar un dispositivo", systemImage: "iphone.and.arrow.forward")
                     }
 
                     Button {
                         isShowingPairingFilePicker = true
                     } label: {
-                        Label("Import Pairing File", systemImage: "doc.badge.plus")
+                        Label("Importar archivo de emparejamiento", systemImage: "doc.badge.plus")
                     }
                     .disabled(isImportingFile)
 
@@ -88,7 +82,7 @@ struct SettingsView: View {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .controlSize(.small)
-                            Text("Importing pairing file…")
+                            Text("Importando archivo de emparejamiento…")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -105,8 +99,8 @@ struct SettingsView: View {
                 Section {
                     Toggle(isOn: $keepAliveAudio) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Silent Audio")
-                            Text("Plays inaudible audio so iOS keeps the app running.")
+                            Text("Audio silencioso")
+                            Text("Reproduce audio inaudible para que iOS mantenga la app activa.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -116,8 +110,8 @@ struct SettingsView: View {
 
                     Toggle(isOn: $keepAliveLocation) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Background Location")
-                            Text("Uses low-accuracy location to stay alive when an activity needs it.")
+                            Text("Ubicación en segundo plano")
+                            Text("Usa ubicación de baja precisión para seguir activa cuando hace falta.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -126,40 +120,12 @@ struct SettingsView: View {
                     }
 
                 } header: {
-                    Text("Background Keep-Alive")
+                    Text("Mantener activa en segundo plano")
                 }
 
-                Section("Behavior") {
-                    Toggle(isOn: $confirmExternalJITRequests) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Confirm JIT Links")
-                            Text("Ask before external links enable JIT or run scripts.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Toggle(isOn: $overrideTXMDetection) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Always Run Scripts")
-                            Text("Treats device as TXM-capable to bypass hardware checks.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                Section("Debugging") {
-                    Toggle(isOn: $mallocDebug) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Malloc Debugging")
-                            Text("Attaches processes with MallocGuardEdges and MallocScribble to detect memory corruption.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                Section("Advanced") {
+                Section("Avanzado") {
                     HStack {
-                        Text("Target Device IP")
+                        Text("IP del dispositivo")
                         Spacer()
                         TextField(DeviceConnectionContext.defaultTargetIPAddress, text: $targetDeviceIPInput)
                             .multilineTextAlignment(.trailing)
@@ -171,7 +137,7 @@ struct SettingsView: View {
                             .frame(maxWidth: 160)
                     }
                     HStack {
-                        Text("Remote Pairing Port")
+                        Text("Puerto de Remote Pairing")
                         Spacer()
                         TextField(automaticPortPlaceholder, text: $remotePairingPortInput)
                             .multilineTextAlignment(.trailing)
@@ -181,10 +147,10 @@ struct SettingsView: View {
                             .frame(maxWidth: 160)
                     }
                     Button { openAppFolder() } label: {
-                        Label("App Folder", systemImage: "folder")
+                        Label("Carpeta de la app", systemImage: "folder")
                     }.foregroundStyle(.primary)
                     Button { showDDIConfirmation = true } label: {
-                        Label("Redownload DDI", systemImage: "arrow.down.circle")
+                        Label("Volver a descargar la DDI", systemImage: "arrow.down.circle")
                     }.foregroundStyle(.primary).disabled(isRedownloadingDDI)
                     if isRedownloadingDDI {
                         VStack(alignment: .leading, spacing: 4) {
@@ -196,15 +162,9 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Help") {
-                    Link(destination: SettingsLinks.pairingFileGuide) {
-                        Label("Pairing File Guide", systemImage: "questionmark.circle")
-                    }
+                Section("Ayuda") {
                     Button(action: connectLocalDevVPN) {
-                        Label("Connect LocalDevVPN", systemImage: "network")
-                    }
-                    Link(destination: SettingsLinks.discord) {
-                        Label("Discord Support", systemImage: "bubble.left.and.bubble.right")
+                        Label("Conectar LocalDevVPN", systemImage: "network")
                     }
                 }
 
@@ -215,7 +175,7 @@ struct SettingsView: View {
                         .listRowBackground(Color.clear)
                 }
             }
-            .navigationTitle("Settings")
+            .navigationTitle("Ajustes")
             .background(KeyboardTapDismissal())
             .scrollDismissesKeyboard(.interactively)
         }
@@ -224,14 +184,14 @@ struct SettingsView: View {
             remotePairingPortInput = remotePairingPortOverride
         }
         .task(id: targetDeviceIP) {
-            automaticPortPlaceholder = "Discovering…"
+            automaticPortPlaceholder = "Buscando…"
             let result = await Task.detached {
                 RemotePairingPortResolver.discover()
             }.value
             guard !Task.isCancelled else { return }
             automaticPortPlaceholder = result.source == "Bonjour"
                 ? "Bonjour (\(result.port))"
-                : "Fallback (\(result.port))"
+                : "Por defecto (\(result.port))"
         }
         .onChange(of: focusedConnectionField) { _, field in
             if field == nil {
@@ -257,27 +217,27 @@ struct SettingsView: View {
                 do {
                     try PairingFileStore.importFromPicker(url, fileManager: fileManager)
                     isImportingFile = false
-                    pairingImportMessage = (String(localized: "Imported successfully"), false)
+                    pairingImportMessage = (String(localized: "Importado correctamente"), false)
                     startTunnelInBackground()
                     schedulePairingStatusDismiss()
                 } catch {
                     isImportingFile = false
-                    pairingImportMessage = (String(localized: "Import failed: \(error.localizedDescription)"), true)
+                    pairingImportMessage = (String(localized: "Error al importar: \(error.localizedDescription)"), true)
                     schedulePairingStatusDismiss()
                 }
             case .failure(let error):
                 isImportingFile = false
-                pairingImportMessage = (String(localized: "Import failed: \(error.localizedDescription)"), true)
+                pairingImportMessage = (String(localized: "Error al importar: \(error.localizedDescription)"), true)
                 schedulePairingStatusDismiss()
             }
         }
-        .confirmationDialog("Redownload DDI Files?", isPresented: $showDDIConfirmation, titleVisibility: .visible) {
-            Button("Redownload", role: .destructive) {
+        .confirmationDialog("¿Volver a descargar la DDI?", isPresented: $showDDIConfirmation, titleVisibility: .visible) {
+            Button("Descargar", role: .destructive) {
                 redownloadDDIPressed()
             }
-            Button("Cancel", role: .cancel) { }
+            Button("Cancelar", role: .cancel) { }
         } message: {
-            Text("Existing DDI files will be removed before downloading fresh copies.")
+            Text("Se borrarán los archivos actuales de la DDI antes de descargarlos de nuevo.")
         }
     }
 
@@ -291,14 +251,7 @@ struct SettingsView: View {
     }
 
     private var versionFooter: String {
-        let processInfo = ProcessInfo.processInfo
-        let txmLabel: String
-        if processInfo.isTXMOverridden {
-            txmLabel = "TXM (Override)"
-        } else {
-            txmLabel = processInfo.hasTXM ? "TXM" : "Non TXM"
-        }
-        return "Version \(appVersion) • iOS \(UIDevice.current.systemVersion) • \(txmLabel)"
+        "Spoof \(appVersion) • iOS \(UIDevice.current.systemVersion)"
     }
 
     private func handleAudioKeepAliveChange(_ enabled: Bool) {
@@ -336,7 +289,7 @@ struct SettingsView: View {
             await MainActor.run {
                 isRedownloadingDDI = true
                 ddiDownloadProgress = 0
-                ddiStatusMessage = String(localized: "Preparing download…")
+                ddiStatusMessage = String(localized: "Preparando la descarga…")
                 ddiResultMessage = nil
             }
             do {
@@ -348,12 +301,12 @@ struct SettingsView: View {
                 }
                 await MainActor.run {
                     isRedownloadingDDI = false
-                    ddiResultMessage = (String(localized: "DDI files refreshed successfully."), false)
+                    ddiResultMessage = (String(localized: "DDI descargada de nuevo correctamente."), false)
                 }
             } catch {
                 await MainActor.run {
                     isRedownloadingDDI = false
-                    ddiResultMessage = (String(localized: "Failed to redownload DDI files: \(error.localizedDescription)"), true)
+                    ddiResultMessage = (String(localized: "No se pudo descargar la DDI: \(error.localizedDescription)"), true)
                 }
             }
         }

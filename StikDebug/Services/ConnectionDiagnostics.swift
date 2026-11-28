@@ -13,19 +13,19 @@ struct ConnectionDiagnosis: Equatable {
 
     var title: String {
         switch problem {
-        case .pairingFile: return String(localized: "Pairing file unavailable")
-        case .invalidAddress: return String(localized: "Invalid target address")
-        case .pairingRejected: return String(localized: "Pairing file rejected")
-        case .deviceLocked: return String(localized: "Device is locked")
-        case .developerMode: return String(localized: "Developer Mode is off")
-        case .developerService: return String(localized: "Developer service unavailable")
-        case .cellular: return String(localized: "Enable Airplane Mode")
-        case .networkUnavailable: return String(localized: "Disable Airplane Mode")
-        case .noVPN: return String(localized: "Connect LocalDevVPN")
-        case .vpnUnresponsive: return String(localized: "LocalDevVPN is unavailable")
-        case .serviceUnreachable: return String(localized: "Device isn’t reachable")
-        case .connectionRefused: return String(localized: "Connection refused")
-        case .unknown: return String(localized: "Couldn’t connect to the device")
+        case .pairingFile: return String(localized: "Falta el archivo de emparejamiento")
+        case .invalidAddress: return String(localized: "Dirección de destino no válida")
+        case .pairingRejected: return String(localized: "Archivo de emparejamiento rechazado")
+        case .deviceLocked: return String(localized: "El iPhone está bloqueado")
+        case .developerMode: return String(localized: "El Modo de desarrollador está desactivado")
+        case .developerService: return String(localized: "Servicio de desarrollador no disponible")
+        case .cellular: return String(localized: "Activa el modo avión")
+        case .networkUnavailable: return String(localized: "Desactiva el modo avión")
+        case .noVPN: return String(localized: "Conecta LocalDevVPN")
+        case .vpnUnresponsive: return String(localized: "LocalDevVPN no responde")
+        case .serviceUnreachable: return String(localized: "No se puede acceder al dispositivo")
+        case .connectionRefused: return String(localized: "Conexión rechazada")
+        case .unknown: return String(localized: "No se pudo conectar con el dispositivo")
         }
     }
 
@@ -49,9 +49,9 @@ struct ConnectionDiagnosis: Equatable {
 
     var detectedSummary: String? {
         switch problem {
-        case .cellular: return "Cellular"
-        case .networkUnavailable: return "No Wi-Fi or cellular connection"
-        case .noVPN: return "LocalDevVPN disconnected"
+        case .cellular: return "Datos móviles"
+        case .networkUnavailable: return "Sin WiFi ni datos móviles"
+        case .noVPN: return "LocalDevVPN desconectado"
         case .unknown: return nil
         default: return title
         }
@@ -61,33 +61,33 @@ struct ConnectionDiagnosis: Equatable {
         switch problem {
         case .pairingFile, .pairingRejected:
             if #available(iOS 27.0, *) {
-                return String(localized: "Generate and place a new pairing file using Settings → Pair a Device in StikDebug.")
+                return String(localized: "Crea un archivo de emparejamiento nuevo en Ajustes → Emparejar un dispositivo de Spoof.")
             }
-            return String(localized: "Generate and place a new pairing file using iloader.")
+            return String(localized: "Crea y coloca un archivo de emparejamiento nuevo con iloader.")
         case .invalidAddress:
-            return String(localized: "Check Target Device IP in Settings. Enter an IPv4 address such as 10.7.0.1.")
+            return String(localized: "Revisa la IP del dispositivo en Ajustes. Escribe una dirección IPv4 como 10.7.0.1.")
         case .deviceLocked:
-            return String(localized: "Unlock the target device and try again.")
+            return String(localized: "Desbloquea el iPhone y vuelve a intentarlo.")
         case .developerMode:
-            return String(localized: "Enable Developer Mode in the target device’s Settings → Privacy & Security, then follow its restart instructions.")
+            return String(localized: "Activa el Modo de desarrollador en Ajustes → Privacidad y seguridad y sigue las instrucciones de reinicio.")
         case .developerService:
-            return String(localized: "Check that Developer Mode is enabled. Try reconnecting; if the service is still unavailable, redownload the developer disk image in Settings.")
+            return String(localized: "Comprueba que el Modo de desarrollador está activado. Vuelve a conectar; si el servicio sigue sin estar disponible, descarga de nuevo la DDI en Ajustes.")
         case .cellular:
-            return String(localized: "Keep LocalDevVPN connected. Enable Airplane Mode by swiping down from the top-right corner of your screen and tapping the airplane icon, then return here.")
+            return String(localized: "Mantén LocalDevVPN conectado. Activa el modo avión desde el Centro de control (desliza hacia abajo desde la esquina superior derecha) y vuelve aquí.")
         case .networkUnavailable:
-            return String(localized: "Disable Airplane Mode by swiping down from the top-right corner of your screen and tapping the airplane icon, then return here.")
+            return String(localized: "Desactiva el modo avión desde el Centro de control (desliza hacia abajo desde la esquina superior derecha) y vuelve aquí.")
         case .noVPN:
-            return String(localized: "Connect LocalDevVPN, then return to StikDebug and try again.")
+            return String(localized: "Conecta LocalDevVPN, vuelve a Spoof e inténtalo de nuevo.")
         case .vpnUnresponsive:
-            return String(localized: "Connect the VPN, then return here.")
+            return String(localized: "Conecta la VPN y vuelve aquí.")
         case .serviceUnreachable:
             return isLocal
-                ? String(localized: "The device’s pairing service isn’t reachable. Check Remote Pairing Port in Settings. If it still fails, restart the device and reconnect LocalDevVPN.")
-                : String(localized: "Check Target Device IP and Remote Pairing Port in Settings, and make sure the target device is reachable on your network.")
+                ? String(localized: "No se puede acceder al servicio de emparejamiento. Revisa el puerto de Remote Pairing en Ajustes. Si sigue fallando, reinicia el iPhone y vuelve a conectar LocalDevVPN.")
+                : String(localized: "Revisa la IP del dispositivo y el puerto de Remote Pairing en Ajustes, y comprueba que el dispositivo es accesible en tu red.")
         case .connectionRefused:
-            return String(localized: "Restart the target device, then try again.")
+            return String(localized: "Reinicia el iPhone y vuelve a intentarlo.")
         case .unknown:
-            return String(localized: "Unlock the target device and try again. If the error continues, restart the target device.")
+            return String(localized: "Desbloquea el iPhone y vuelve a intentarlo. Si el error continúa, reinícialo.")
         }
     }
 }
@@ -169,7 +169,7 @@ enum ConnectionDiagnostics {
     static func connectedNotice(targetIP: String, conditions: NetworkConditions?) -> String? {
         guard targetIP == DeviceConnectionContext.defaultTargetIPAddress,
               let conditions, !conditions.wifi, !conditions.cellular else { return nil }
-        return String(localized: "Connected over Airplane Mode. You can now disable Airplane Mode if you wish, StikDebug will remain connected.")
+        return String(localized: "Conectado en modo avión. Ya puedes desactivar el modo avión; Spoof seguirá conectado.")
     }
 
     static func networkConditions() -> NetworkConditions? {

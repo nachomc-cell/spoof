@@ -10,7 +10,7 @@ struct OnDevicePairingView: View {
         Form {
             content
         }
-        .navigationTitle("Create Pairing File")
+        .navigationTitle("Crear archivo de emparejamiento")
         .navigationBarTitleDisplayMode(.inline)
         .animation(.default, value: service.phase)
         .sheet(isPresented: $showingAppPlacement) {
@@ -32,16 +32,16 @@ struct OnDevicePairingView: View {
                     pairingAppleTV = false
                     service.start(discoverAppleTVs: false)
                 } label: {
-                    Label("Pair iPhone or iPad", systemImage: "iphone")
+                    Label("Emparejar iPhone o iPad", systemImage: "iphone")
                 }
                 Button {
                     pairingAppleTV = true
                     service.start(advertisePhone: false)
                 } label: {
-                    Label("Pair Apple TV", systemImage: "appletv")
+                    Label("Emparejar Apple TV", systemImage: "appletv")
                 }
             } footer: {
-                Text("Create a pairing file without a computer. The iPhone or iPad being paired must run iOS or iPadOS 27 or later. Apple TV pairing is also supported.")
+                Text("Crea un archivo de emparejamiento sin ordenador. El iPhone o iPad que se empareja necesita iOS o iPadOS 27 o posterior. También se puede emparejar un Apple TV.")
             }
 
         case .discovering:
@@ -50,7 +50,7 @@ struct OnDevicePairingView: View {
                     if service.appleTVDevices.isEmpty {
                         HStack(spacing: 12) {
                             ProgressView()
-                            Text("Looking for Apple TVs…")
+                            Text("Buscando Apple TV…")
                                 .foregroundStyle(.secondary)
                         }
                     } else {
@@ -64,27 +64,27 @@ struct OnDevicePairingView: View {
                         }
                     }
                 } header: {
-                    Text("Choose an Apple TV")
+                    Text("Elige un Apple TV")
                 } footer: {
-                    Text("On Apple TV, open Settings › Remotes and Devices › Remote App and Devices.")
+                    Text("En el Apple TV, abre Ajustes › Mandos y dispositivos › App Remote y dispositivos.")
                 }
             } else {
                 Section {
                     HStack(spacing: 12) {
                         ProgressView()
-                        Text("Waiting for a device to connect…")
+                        Text("Esperando a que se conecte un dispositivo…")
                             .foregroundStyle(.secondary)
                     }
                 }
                 Section {
-                    guideStep(1, "Open Settings on the device being paired.")
-                    guideStep(2, "Go to Privacy & Security › Developer Mode.")
-                    guideStep(3, "Tap Pair with \(service.hostname).")
-                    guideStep(4, "Enter the code shown by StikDebug or in its notification.")
+                    guideStep(1, "Abre Ajustes en el dispositivo que vas a emparejar.")
+                    guideStep(2, "Ve a Privacidad y seguridad › Modo de desarrollador.")
+                    guideStep(3, "Toca «Pair with \(service.hostname)».")
+                    guideStep(4, "Introduce el código que muestra Spoof o su notificación.")
                 } header: {
-                    Text("On the iPhone or iPad")
+                    Text("En el iPhone o iPad")
                 } footer: {
-                    Text("For this device, StikDebug stays active while you open Settings. For another device, keep this screen open to see its code.")
+                    Text("Si es este iPhone, Spoof sigue activa mientras abres Ajustes. Si es otro dispositivo, deja esta pantalla abierta para ver el código.")
                 }
             }
             cancelSection
@@ -95,7 +95,7 @@ struct OnDevicePairingView: View {
                     ProgressView()
                     Text(service.mode == .appleTV
                          ? "Pairing with \(service.selectedAppleTVName ?? "Apple TV")…"
-                         : "Confirming the iPhone or iPad pairing…")
+                         : "Confirmando el emparejamiento…")
                 }
             }
             cancelSection
@@ -104,8 +104,8 @@ struct OnDevicePairingView: View {
             Section {
                 VStack(spacing: 14) {
                     Text(service.mode == .localDevice
-                         ? "Enter this code in Settings on this device"
-                         : "Enter this code on the other device")
+                         ? "Introduce este código en Ajustes de este dispositivo"
+                         : "Introduce este código en el otro dispositivo")
                         .font(.headline)
                         .multilineTextAlignment(.center)
                     Text(pin)
@@ -122,7 +122,7 @@ struct OnDevicePairingView: View {
 
         case .appleTVPIN:
             Section {
-                TextField("Six-digit code", text: $appleTVPIN)
+                TextField("Código de seis dígitos", text: $appleTVPIN)
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
                     .multilineTextAlignment(.center)
@@ -130,7 +130,7 @@ struct OnDevicePairingView: View {
                     .onChange(of: appleTVPIN) { _, newValue in
                         appleTVPIN = String(newValue.filter { $0 >= "0" && $0 <= "9" }.prefix(6))
                     }
-                Button("Pair") {
+                Button("Emparejar") {
                     service.submitAppleTVPIN(appleTVPIN)
                     appleTVPIN = ""
                 }
@@ -138,20 +138,20 @@ struct OnDevicePairingView: View {
             } header: {
                 Text("Pair with \(service.selectedAppleTVName ?? "Apple TV")")
             } footer: {
-                Text("Enter the six-digit code shown on your Apple TV.")
+                Text("Introduce el código de seis dígitos que muestra tu Apple TV.")
             }
             cancelSection
 
         case .success(let name, let model, let isLocal):
             Section {
-                Label("Pairing Complete", systemImage: "checkmark.seal.fill")
+                Label("Emparejamiento completado", systemImage: "checkmark.seal.fill")
                     .foregroundStyle(.green)
                 if !name.isEmpty || !model.isEmpty {
                     Text([name, model].filter { !$0.isEmpty }.joined(separator: " · "))
                         .foregroundStyle(.secondary)
                 }
                 if isLocal {
-                    Label("Now used by StikDebug", systemImage: "checkmark.circle.fill")
+                    Label("Spoof ya lo está usando", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                 }
             }
@@ -160,23 +160,23 @@ struct OnDevicePairingView: View {
                     Button {
                         showingAppPlacement = true
                     } label: {
-                        Label("Place in Another App", systemImage: "square.and.arrow.down.on.square")
+                        Label("Colocar en otra app", systemImage: "square.and.arrow.down.on.square")
                     }
                 }
                 if let exportURL = service.exportURL {
                     ShareLink(item: exportURL) {
-                        Label("Export Pairing File", systemImage: "square.and.arrow.up")
+                        Label("Exportar archivo de emparejamiento", systemImage: "square.and.arrow.up")
                     }
                 }
             } footer: {
                 Text(isLocal
-                     ? "The pairing file is saved in StikDebug. You can also place it in a supported app or export it."
-                     : "You can place this pairing file in a supported app on the paired device or export it.")
+                     ? "El archivo de emparejamiento se ha guardado en Spoof. También puedes colocarlo en otra app compatible o exportarlo."
+                     : "Puedes colocar este archivo en una app compatible del dispositivo emparejado o exportarlo.")
             }
 
         case .failed(let message):
             Section {
-                Label("Pairing Failed", systemImage: "xmark.octagon.fill")
+                Label("Error de emparejamiento", systemImage: "xmark.octagon.fill")
                     .foregroundStyle(.red)
                 Text(message)
                     .font(.footnote)
@@ -184,7 +184,7 @@ struct OnDevicePairingView: View {
                     .textSelection(.enabled)
             }
             Section {
-                Button("Try Again") {
+                Button("Reintentar") {
                     service.reset()
                 }
             }
@@ -193,7 +193,7 @@ struct OnDevicePairingView: View {
 
     private var cancelSection: some View {
         Section {
-            Button("Cancel", role: .cancel) {
+            Button("Cancelar", role: .cancel) {
                 service.cancel()
             }
         }
@@ -229,12 +229,12 @@ private struct PairingFilePlacementView: View {
             Form {
                 Section {
                     if isLoading {
-                        ProgressView("Loading installed apps…")
+                        ProgressView("Cargando apps instaladas…")
                             .frame(maxWidth: .infinity)
                     } else if apps.isEmpty {
                         Text(target == nil
-                             ? "No supported apps were found on this device."
-                             : "No supported apps were found on the paired device.")
+                             ? "No hay apps compatibles en este dispositivo."
+                             : "No hay apps compatibles en el dispositivo emparejado.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(apps) { app in
@@ -252,15 +252,15 @@ private struct PairingFilePlacementView: View {
                         }
                     }
                 } header: {
-                    Text("Choose an App")
+                    Text("Elige una app")
                 } footer: {
                     Text(target == nil
-                         ? "LocalDevVPN must be enabled. Only apps with known Remote Pairing file destinations are listed. The selected app must allow access to its Documents folder."
-                         : "Keep both devices on the same Wi-Fi network. Apps are read from the paired device. The selected app must allow access to its Documents folder.")
+                         ? "LocalDevVPN tiene que estar activado. Solo aparecen apps con una ubicación conocida para el archivo de emparejamiento. La app elegida debe permitir el acceso a su carpeta Documentos."
+                         : "Mantén los dos dispositivos en la misma red WiFi. Las apps se leen del dispositivo emparejado. La app elegida debe permitir el acceso a su carpeta Documentos.")
                 }
                 if let placingApp {
                     Section {
-                        ProgressView("Placing pairing file in \(placingApp.name)…")
+                        ProgressView("Colocando el archivo en \(placingApp.name)…")
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -271,11 +271,11 @@ private struct PairingFilePlacementView: View {
                     }
                 }
             }
-            .navigationTitle("Place Pairing File")
+            .navigationTitle("Colocar archivo de emparejamiento")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Hecho") { dismiss() }
                         .disabled(placingApp != nil)
                 }
             }
@@ -288,13 +288,13 @@ private struct PairingFilePlacementView: View {
                 titleVisibility: .visible,
                 presenting: pendingApp
             ) { app in
-                Button("Place Pairing File", role: .destructive) {
+                Button("Colocar archivo de emparejamiento", role: .destructive) {
                     pendingApp = nil
                     place(in: app)
                 }
-                Button("Cancel", role: .cancel) { pendingApp = nil }
+                Button("Cancelar", role: .cancel) { pendingApp = nil }
             } message: { app in
-                Text("Writes Documents/\(app.path), replacing any existing pairing file.")
+                Text("Escribe Documents/\(app.path) y sustituye el archivo de emparejamiento que hubiera.")
             }
         }
         .interactiveDismissDisabled(placingApp != nil)
@@ -324,7 +324,7 @@ private struct PairingFilePlacementView: View {
                     try JITEnableContext.shared.placePairingFile(data, in: app, target: target)
                 }.value
                 isError = false
-                message = "Pairing file placed in \(app.name)."
+                message = "Archivo de emparejamiento colocado en \(app.name)."
             } catch {
                 isError = true
                 message = error.localizedDescription

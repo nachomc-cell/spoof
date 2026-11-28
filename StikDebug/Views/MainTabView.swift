@@ -25,33 +25,33 @@ private enum ExternalLocationAction: Identifiable {
     var title: String {
         switch self {
         case .simulate:
-            return "Simulate Location?"
+            return "¿Simular ubicación?"
         case .clear:
-            return "Clear Location?"
+            return "¿Quitar la ubicación simulada?"
         }
     }
 
     var message: String {
         switch self {
         case .simulate(_, let latitude, let longitude):
-            return String(format: "An external link wants to set the simulated location to %.6f, %.6f.", latitude, longitude)
+            return String(format: "Un enlace externo quiere fijar la ubicación simulada en %.6f, %.6f.", latitude, longitude)
         case .clear:
-            return "An external link wants to clear the simulated location."
+            return "Un enlace externo quiere quitar la ubicación simulada."
         }
     }
 
     var confirmationTitle: String {
         switch self {
         case .simulate:
-            return "Set Location"
+            return "Fijar ubicación"
         case .clear:
-            return "Clear Location"
+            return "Quitar ubicación"
         }
     }
 }
 
 struct MainTabView: View {
-    @AppStorage("primaryTabSelection") private var selection: String = AppFeature.home.id
+    @AppStorage("primaryTabSelection") private var selection: String = AppFeature.location.id
     @State private var detachedFeature: AppFeature?
     @State private var didSetInitialHome = false
     @State private var pendingLocationAction: ExternalLocationAction?
@@ -70,7 +70,7 @@ struct MainTabView: View {
             .onAppear {
                 ensureSelectionIsValid()
                 if !didSetInitialHome {
-                    selection = AppFeature.home.id
+                    selection = AppFeature.location.id
                     didSetInitialHome = true
                 }
             }
@@ -78,7 +78,7 @@ struct MainTabView: View {
                 handleURL(url)
             }
             .confirmationDialog(
-                pendingLocationAction?.title ?? "External Location Request",
+                pendingLocationAction?.title ?? "Solicitud de ubicación externa",
                 isPresented: Binding(
                     get: { pendingLocationAction != nil },
                     set: { isPresented in
@@ -94,7 +94,7 @@ struct MainTabView: View {
                     performLocationAction(action)
                     pendingLocationAction = nil
                 }
-                Button("Cancel", role: .cancel) {
+                Button("Cancelar", role: .cancel) {
                     pendingLocationAction = nil
                 }
             } message: { action in
@@ -105,7 +105,7 @@ struct MainTabView: View {
                     feature.destination
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Close") {
+                                Button("Cerrar") {
                                     detachedFeature = nil
                                 }
                             }
@@ -120,7 +120,7 @@ struct MainTabView: View {
         if ids.contains(selection) {
             return
         }
-        selection = AppFeature.home.id
+        selection = AppFeature.location.id
     }
 
     private func handleURL(_ url: URL) {
@@ -157,8 +157,8 @@ struct MainTabView: View {
     private func confirmSimulatedLocation(from url: URL) {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
-                title: "Invalid Location URL".localized,
-                message: "Use stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                title: "Enlace de ubicación no válido".localized,
+                message: "Usa stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
                 showOk: true
             )
             return
@@ -166,8 +166,8 @@ struct MainTabView: View {
 
         guard coordinateIsValid(latitude: coordinate.latitude, longitude: coordinate.longitude) else {
             showAlert(
-                title: "Invalid Coordinates".localized,
-                message: "Latitude must be between -90 and 90. Longitude must be between -180 and 180.",
+                title: "Coordenadas no válidas".localized,
+                message: "La latitud debe estar entre -90 y 90, y la longitud entre -180 y 180.",
                 showOk: true
             )
             return
@@ -188,8 +188,8 @@ struct MainTabView: View {
     private func simulateLocation(from url: URL) {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
-                title: "Invalid Location URL".localized,
-                message: "Use stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                title: "Enlace de ubicación no válido".localized,
+                message: "Usa stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
                 showOk: true
             )
             return
@@ -197,8 +197,8 @@ struct MainTabView: View {
 
         guard coordinateIsValid(latitude: coordinate.latitude, longitude: coordinate.longitude) else {
             showAlert(
-                title: "Invalid Coordinates".localized,
-                message: "Latitude must be between -90 and 90. Longitude must be between -180 and 180.",
+                title: "Coordenadas no válidas".localized,
+                message: "La latitud debe estar entre -90 y 90, y la longitud entre -180 y 180.",
                 showOk: true
             )
             return
@@ -207,8 +207,8 @@ struct MainTabView: View {
         let pairingFile = PairingFileStore.prepareURL()
         guard FileManager.default.fileExists(atPath: pairingFile.path) else {
             showAlert(
-                title: "Pairing File Required".localized,
-                message: "Import a pairing file before simulating location from a URL.",
+                title: "Falta el archivo de emparejamiento".localized,
+                message: "Importa un archivo de emparejamiento antes de simular desde un enlace.",
                 showOk: true
             )
             return
@@ -245,8 +245,8 @@ struct MainTabView: View {
                     )
                 } else {
                     showAlert(
-                        title: "Location Simulation Failed".localized,
-                        message: "Could not simulate location from URL (error \(code)). Make sure the device is connected and the DDI is mounted.",
+                        title: "Error en la simulación".localized,
+                        message: "No se pudo simular la ubicación desde el enlace (error \(code)). Comprueba que el dispositivo está conectado y la DDI montada.",
                         showOk: true
                     )
                 }
@@ -263,8 +263,8 @@ struct MainTabView: View {
                     LogManager.shared.addInfoLog("Cleared simulated location from URL")
                 } else {
                     showAlert(
-                        title: "Clear Location Failed".localized,
-                        message: "Could not clear simulated location from URL (error \(code)).",
+                        title: "Error al quitar la ubicación".localized,
+                        message: "No se pudo quitar la ubicación simulada desde el enlace (error \(code)).",
                         showOk: true
                     )
                 }

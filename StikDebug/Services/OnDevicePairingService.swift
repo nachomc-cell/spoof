@@ -50,7 +50,7 @@ final class OnDevicePairingService: ObservableObject {
     private var appleTVPINSession: AppleTVPINSession?
     private var exportDirectory: URL?
     private var keepAliveRunning = false
-    private(set) var hostname = "StikDebug"
+    private(set) var hostname = "Spoof"
 
     private init() {
         appleTVDiscovery.onUpdate = { [weak self] devices in
@@ -79,7 +79,7 @@ final class OnDevicePairingService: ObservableObject {
                 guard self.operationID == operationID else { return }
                 self.operationID = nil
                 self.phoneOperationID = nil
-                self.phase = .failed("Local Network permission is required. Enable it in Settings, then try again.")
+                self.phase = .failed("Hace falta el permiso de Red local. Actívalo en Ajustes y vuelve a intentarlo.")
                 return
             }
 
@@ -235,7 +235,7 @@ final class OnDevicePairingService: ObservableObject {
         var suffix = [characters[Int.random(in: 0..<26)], characters[Int.random(in: 26..<characters.count)]]
         suffix += (0..<4).map { _ in characters[Int.random(in: 0..<characters.count)] }
         suffix.shuffle()
-        return "StikDebug-\(String(suffix))"
+        return "Spoof-\(String(suffix))"
     }
 
     nonisolated private static func performPairing(
@@ -300,12 +300,12 @@ final class OnDevicePairingService: ObservableObject {
         defer { Darwin.close(listener) }
 
         guard listenerReady(listener, serviceID, txt) else {
-            return .failure("Pairing was cancelled.")
+            return .failure("Se ha cancelado el emparejamiento.")
         }
 
         let connection = Darwin.accept(listener, nil, nil)
         guard connection >= 0 else {
-            return .failure(errno == EBADF ? "Pairing was cancelled." : "Failed to accept pairing connection: \(posixMessage())")
+            return .failure(errno == EBADF ? "Se ha cancelado el emparejamiento." : "Failed to accept pairing connection: \(posixMessage())")
         }
         defer { Darwin.close(connection) }
         guard let phone = phoneAddress(for: connection), peerConnected(phone.1) else {
@@ -325,7 +325,7 @@ final class OnDevicePairingService: ObservableObject {
             &peer,
             &pairingFile
         ) {
-            return .failure(consumePairingError(ffiError, fallback: "Pairing failed"))
+            return .failure(consumePairingError(ffiError, fallback: "Error de emparejamiento"))
         }
 
         guard let pairingFile else {
@@ -337,7 +337,7 @@ final class OnDevicePairingService: ObservableObject {
             rppairing_peer_device_free(peer)
         }
 
-        guard isActive() else { return .failure("Pairing was cancelled.") }
+        guard isActive() else { return .failure("Se ha cancelado el emparejamiento.") }
         if !isLocal {
             let discoveredAddress: Data
             do {
@@ -348,10 +348,10 @@ final class OnDevicePairingService: ObservableObject {
             }
             var verificationAddress = sockaddr_storage()
             withUnsafeMutableBytes(of: &verificationAddress) { _ = discoveredAddress.copyBytes(to: $0) }
-            var verificationFailure = "Failed to confirm the iPhone or iPad pairing."
+            var verificationFailure = "No se pudo confirmar el emparejamiento."
             var verified = false
             for attempt in 0..<3 {
-                guard isActive() else { return .failure("Pairing was cancelled.") }
+                guard isActive() else { return .failure("Se ha cancelado el emparejamiento.") }
                 var verificationPeer: UnsafeMutablePointer<RpPairingPeerDeviceC>?
                 let verificationError = withUnsafePointer(to: &verificationAddress) { pointer in
                     pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
@@ -382,7 +382,7 @@ final class OnDevicePairingService: ObservableObject {
             guard verified else { return .failure(verificationFailure) }
         }
 
-        guard isActive() else { return .failure("Pairing was cancelled.") }
+        guard isActive() else { return .failure("Se ha cancelado el emparejamiento.") }
         let name = cString(peer?.pointee.name)
         let model = cString(peer?.pointee.model)
         return savePairingFile(
@@ -459,7 +459,7 @@ final class OnDevicePairingService: ObservableObject {
         if let pairError {
             return .failure(consumePairingError(pairError, fallback: "Apple TV pairing failed"))
         }
-        guard isActive() else { return .failure("Pairing was cancelled.") }
+        guard isActive() else { return .failure("Se ha cancelado el emparejamiento.") }
         let name = cString(peer?.pointee.name)
         return savePairingFile(
             pairingFile,
@@ -495,7 +495,7 @@ final class OnDevicePairingService: ObservableObject {
         if let ffiError = fileURL.path.withCString({ rp_pairing_file_write(pairingFile, $0) }) {
             return .failure(consumePairingError(ffiError, fallback: "Failed to save pairing file"))
         }
-        guard isActive() else { return .failure("Pairing was cancelled.") }
+        guard isActive() else { return .failure("Se ha cancelado el emparejamiento.") }
         if isLocal {
             do {
                 try PairingFileStore.replace(with: fileURL)
@@ -554,8 +554,8 @@ final class OnDevicePairingService: ObservableObject {
 
         if mode == .localDevice {
             let content = UNMutableNotificationContent()
-            content.title = "StikDebug pairing code"
-            content.body = "Enter \(pin) to finish pairing."
+            content.title = "Código de emparejamiento de Spoof"
+            content.body = "Introduce \(pin) para terminar el emparejamiento."
             content.sound = .default
             UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: "stikdebug.pairing.pin", content: content, trigger: nil)

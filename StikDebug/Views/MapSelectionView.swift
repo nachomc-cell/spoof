@@ -253,7 +253,7 @@ private func fetchOpenStreetMapWays(for coordinates: [CLLocationCoordinate2D]) a
         throw NSError(
             domain: "OpenStreetMapSpeedLimits",
             code: httpResponse.statusCode,
-            userInfo: [NSLocalizedDescriptionKey: "Overpass returned HTTP \(httpResponse.statusCode)."]
+            userInfo: [NSLocalizedDescriptionKey: "Overpass devolvió HTTP \(httpResponse.statusCode)."]
         )
     }
 
@@ -357,9 +357,9 @@ private enum CoordinateImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .emptyFile:
-            return "The selected file is empty."
+            return "El archivo seleccionado está vacío."
         case .noCoordinates:
-            return "No valid coordinates were found. Use GPX, GeoJSON, JSON, CSV, or plain text with latitude and longitude values."
+            return "No se encontraron coordenadas válidas. Usa GPX, GeoJSON, JSON, CSV o texto con latitud y longitud."
         }
     }
 }
@@ -824,33 +824,33 @@ struct LocationSimulationView: View {
         ).formatted(.measurement(width: .abbreviated, usage: .road))
         let durationText = Self.routeDurationFormatter.string(from: routePlan.expectedTravelTime)
         if let durationText, !durationText.isEmpty {
-            return "\(distanceText) • ETA \(durationText)"
+            return "\(distanceText) • llegada en \(durationText)"
         }
         return distanceText
     }
 
     private var routeStatusText: String {
         if simulationSession.routeCoordinates != nil {
-            return "Route simulation active."
+            return "Simulación de ruta activa."
         }
         if isLoadingRoute {
-            return "Calculating route…"
+            return "Calculando ruta…"
         }
         if isPrefetchingRouteSpeeds {
-            return "Prefetching road speeds…"
+            return "Obteniendo velocidades de la vía…"
         }
         if routePlan != nil {
-            return "Route ready."
+            return "Ruta lista."
         }
         if routeStartSelection != nil || routeEndSelection != nil {
-            return "Pick both route endpoints to build the drive."
+            return "Elige el origen y el destino para crear la ruta."
         }
-        return "Plan a route from the toolbar."
+        return "Planifica una ruta desde la barra de herramientas."
     }
 
     private var routeAttributionLink: some View {
         Link(
-            "Speed limit data © OpenStreetMap contributors (ODbL)",
+            "Límites de velocidad © colaboradores de OpenStreetMap (ODbL)",
             destination: OpenStreetMapSpeedLimitService.copyrightURL
         )
         .font(.caption2)
@@ -900,19 +900,19 @@ struct LocationSimulationView: View {
                                 .stroke(.blue.opacity(0.8), lineWidth: 5)
                         }
                         if let routeStartCoordinate {
-                            Marker("Start", coordinate: routeStartCoordinate)
+                            Marker("Inicio", coordinate: routeStartCoordinate)
                                 .tint(.green)
                         }
                         if let routeEndCoordinate {
-                            Marker("End", coordinate: routeEndCoordinate)
+                            Marker("Destino", coordinate: routeEndCoordinate)
                                 .tint(.red)
                         }
                         if let displayedRouteCoordinate {
-                            Marker("Current", coordinate: displayedRouteCoordinate)
+                            Marker("Actual", coordinate: displayedRouteCoordinate)
                                 .tint(.blue)
                         }
                     } else if let coordinate {
-                        Marker("Pin", coordinate: coordinate)
+                        Marker("Punto", coordinate: coordinate)
                             .tint(.red)
                     }
                 }
@@ -948,7 +948,7 @@ struct LocationSimulationView: View {
 
                 VStack(spacing: 12) {
                     if isImportingCoordinates {
-                        ProgressView("Importing coordinates…")
+                        ProgressView("Importando coordenadas…")
                             .font(.footnote)
                     }
 
@@ -1019,10 +1019,10 @@ struct LocationSimulationView: View {
                     Image(systemName: "square.and.arrow.down")
                 }
                 .disabled(isBusy || isRouteRunning || isImportingCoordinates)
-                .accessibilityLabel("Import Coordinates")
+                .accessibilityLabel("Importar coordenadas")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                TextField("Search location...", text: $searchText)
+                TextField("Buscar lugar…", text: $searchText)
                     .padding(.leading, 6)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
@@ -1039,12 +1039,12 @@ struct LocationSimulationView: View {
         } message: {
             Text(alertMessage)
         }
-        .alert("Save Bookmark", isPresented: $showSaveBookmark) {
-            TextField("Name", text: $newBookmarkName)
-            Button("Save") { addBookmark() }
-            Button("Cancel", role: .cancel) { newBookmarkName = "" }
+        .alert("Guardar favorito", isPresented: $showSaveBookmark) {
+            TextField("Nombre", text: $newBookmarkName)
+            Button("Guardar") { addBookmark() }
+            Button("Cancelar", role: .cancel) { newBookmarkName = "" }
         } message: {
-            Text("Enter a name for this location.")
+            Text("Escribe un nombre para este lugar.")
         }
         .sheet(isPresented: $showBookmarks) {
             BookmarksView(bookmarks: $bookmarks) { bookmark in
@@ -1074,14 +1074,20 @@ struct LocationSimulationView: View {
         }
         .onAppear {
             loadBookmarks()
+            // Sin la pestaña JIT, el túnel general (y el montaje de la DDI)
+            // se arranca aquí. Con una simulación activa no se toca: la
+            // simulación usa su propio túnel.
+            if !simulationSession.isActive && !tunnel.isConnected && !tunnel.isStarting {
+                startTunnelInBackground()
+            }
             if let routeCoordinates = simulationSession.routeCoordinates {
                 coordinate = nil
                 routePolyline = makeRoutePolyline(for: routeCoordinates)
                 routeStartSelection = routeCoordinates.first.map {
-                    RouteSearchSelection(title: "Route Start", coordinate: $0)
+                    RouteSearchSelection(title: "Inicio de la ruta", coordinate: $0)
                 }
                 routeEndSelection = routeCoordinates.last.map {
-                    RouteSearchSelection(title: "Route End", coordinate: $0)
+                    RouteSearchSelection(title: "Fin de la ruta", coordinate: $0)
                 }
                 if let routePolyline {
                     position = .rect(routePolyline.boundingMapRect)
@@ -1161,7 +1167,7 @@ struct LocationSimulationView: View {
 
         searchText = ""
         searchCompleter.results = []
-        applyImportedCoordinates(importedCoordinates, sourceName: "Imported")
+        applyImportedCoordinates(importedCoordinates, sourceName: "Importado")
     }
 
     private func importCoordinates(_ result: Result<[URL], Error>) {
@@ -1181,7 +1187,7 @@ struct LocationSimulationView: View {
                         isImportingCoordinates = false
                         applyImportedCoordinates(
                             coordinates,
-                            sourceName: sourceName.isEmpty ? "Imported" : sourceName
+                            sourceName: sourceName.isEmpty ? "Importado" : sourceName
                         )
                     }
                 } catch {
@@ -1238,8 +1244,8 @@ struct LocationSimulationView: View {
 
         let distance = distanceAlong(displayCoordinates)
         let fallbackSpeed = RouteSimulationDefaults.importedRouteFallbackSpeedMetersPerSecond
-        routeStartSelection = RouteSearchSelection(title: "\(sourceName) Start", coordinate: firstCoordinate)
-        routeEndSelection = RouteSearchSelection(title: "\(sourceName) End", coordinate: lastCoordinate)
+        routeStartSelection = RouteSearchSelection(title: "Inicio: \(sourceName)", coordinate: firstCoordinate)
+        routeEndSelection = RouteSearchSelection(title: "Fin: \(sourceName)", coordinate: lastCoordinate)
         setRoutePlan(RouteSimulationPlan(
             displayCoordinates: displayCoordinates,
             distance: distance,
@@ -1268,7 +1274,7 @@ struct LocationSimulationView: View {
     }
 
     private func showImportError(_ error: Error) {
-        alertTitle = "Import Failed"
+        alertTitle = "Error al importar"
         alertMessage = error.localizedDescription
         showAlert = true
     }
@@ -1281,12 +1287,12 @@ struct LocationSimulationView: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 12) {
-                Button("Stop", action: clear)
+                Button("Detener", action: clear)
                     .buttonStyle(.bordered)
                     .tint(.red)
                     .disabled(!pairingExists || isBusy || !hasActiveSimulation)
 
-                Button("Simulate Location", action: simulate)
+                Button("Simular ubicación", action: simulate)
                     .buttonStyle(.borderedProminent)
                     .disabled(!pairingExists || isBusy || isLoadingRoute)
 
@@ -1300,7 +1306,7 @@ struct LocationSimulationView: View {
                 .disabled(isRouteRunning)
             }
         } else {
-            Text("Tap map to drop pin")
+            Text("Toca el mapa para poner un punto")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -1324,12 +1330,12 @@ struct LocationSimulationView: View {
             routeAttributionLink
 
             HStack(spacing: 12) {
-                Button("Stop", action: clear)
+                Button("Detener", action: clear)
                     .buttonStyle(.bordered)
                     .tint(.red)
                     .disabled(!pairingExists || isBusy || !hasActiveSimulation)
 
-                Button("Play Route", action: simulateRoute)
+                Button("Reproducir ruta", action: simulateRoute)
                     .buttonStyle(.borderedProminent)
                     .disabled(
                         !pairingExists ||
@@ -1340,7 +1346,7 @@ struct LocationSimulationView: View {
                         routePlaybackSamples.isEmpty
                     )
 
-                Button("Reset", action: resetRouteSelection)
+                Button("Restablecer", action: resetRouteSelection)
                     .buttonStyle(.bordered)
                     .disabled(isBusy || isRouteRunning)
             }
@@ -1350,9 +1356,9 @@ struct LocationSimulationView: View {
     private func simulate() {
         guard pairingExists, let coord = coordinate, !isBusy else { return }
         runLocationCommand(
-            errorTitle: "Simulation Failed",
+            errorTitle: "Error en la simulación",
             errorMessage: { code in
-                "Could not simulate location (error \(code)). Make sure the device is connected and the DDI is mounted."
+                "No se pudo simular la ubicación (error \(code)). Comprueba que el dispositivo está conectado y la DDI montada."
             },
             operation: { locationUpdateCode(for: coord) }
         ) {
@@ -1373,9 +1379,9 @@ struct LocationSimulationView: View {
         stopResendLoop()
         cancelRoutePlayback(resetMarker: false)
         runLocationCommand(
-            errorTitle: "Route Simulation Failed",
+            errorTitle: "Error en la simulación de ruta",
             errorMessage: { code in
-                "Could not start route simulation (error \(code)). Make sure the device is connected and the DDI is mounted."
+                "No se pudo iniciar la simulación de ruta (error \(code)). Comprueba que el dispositivo está conectado y la DDI montada."
             },
             operation: { locationUpdateCode(for: firstCoordinate) }
         ) {
@@ -1407,7 +1413,7 @@ struct LocationSimulationView: View {
                 } else {
                     alertTitle = errorTitle
                     alertMessage = errorMessage(code)
-                    connectionErrorMessage = "Code \(code): \(alertMessage)"
+                    connectionErrorMessage = "Código \(code): \(alertMessage)"
                     locationConnectionNotice = nil
                     showAlert = true
                 }
@@ -1425,8 +1431,8 @@ struct LocationSimulationView: View {
         stopResendLoop()
         LocationSimulationSession.shared.clearRoute()
         runLocationCommand(
-            errorTitle: "Clear Failed",
-            errorMessage: { code in "Could not clear simulated location (error \(code))." },
+            errorTitle: "Error al restaurar",
+            errorMessage: { code in "No se pudo quitar la ubicación simulada (error \(code))." },
             operation: clear_simulated_location
         ) {
             endBackgroundTask()
@@ -1523,7 +1529,7 @@ struct LocationSimulationView: View {
                     throw NSError(
                         domain: "RouteSimulation",
                         code: -1,
-                        userInfo: [NSLocalizedDescriptionKey: "No drivable route was returned."]
+                        userInfo: [NSLocalizedDescriptionKey: "No se encontró ninguna ruta en coche."]
                     )
                 }
 
@@ -1578,7 +1584,7 @@ struct LocationSimulationView: View {
                     guard routeRequestID == requestID else { return }
                     isLoadingRoute = false
                     isPrefetchingRouteSpeeds = false
-                    alertTitle = "Route Failed"
+                    alertTitle = "Error en la ruta"
                     alertMessage = error.localizedDescription
                     showAlert = true
                 }
@@ -1607,9 +1613,9 @@ struct LocationSimulationView: View {
                         if let lastSuccessfulCoordinate {
                             startResendLoop(with: lastSuccessfulCoordinate)
                         }
-                        alertTitle = "Route Simulation Failed"
-                        alertMessage = "Could not continue route simulation (error \(code))."
-                        connectionErrorMessage = "Code \(code): Could not continue route simulation."
+                        alertTitle = "Error en la simulación de ruta"
+                        alertMessage = "No se pudo continuar la simulación de ruta (error \(code))."
+                        connectionErrorMessage = "Código \(code): no se pudo continuar la simulación de ruta."
                         locationConnectionNotice = nil
                         showAlert = true
                     }
@@ -1700,7 +1706,7 @@ private struct RouteSearchSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 routeField(
-                    title: "Start".localized,
+                    title: "Inicio".localized,
                     icon: "circle.fill",
                     tint: .green,
                     text: $startQuery,
@@ -1709,7 +1715,7 @@ private struct RouteSearchSheet: View {
                 )
 
                 routeField(
-                    title: "End".localized,
+                    title: "Destino".localized,
                     icon: "flag.checkered.circle.fill",
                     tint: .red,
                     text: $endQuery,
@@ -1724,7 +1730,7 @@ private struct RouteSearchSheet: View {
                 }
 
                 if isResolvingSelection {
-                    ProgressView("Resolving location…")
+                    ProgressView("Buscando el lugar…")
                         .font(.footnote)
                 } else if !activeResults.isEmpty {
                     ScrollView {
@@ -1758,7 +1764,7 @@ private struct RouteSearchSheet: View {
                     }
                     .frame(maxHeight: 260)
                 } else {
-                    Text("Search for a start and destination to build the route.")
+                    Text("Busca un origen y un destino para crear la ruta.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1766,17 +1772,17 @@ private struct RouteSearchSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
-            .navigationTitle("Simulate Route")
+            .navigationTitle("Simular ruta")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("Cancelar") {
                         dismiss()
                     }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Use Route") {
+                    Button("Usar ruta") {
                         guard let startSelection, let endSelection else { return }
                         onApply(startSelection, endSelection)
                         dismiss()
@@ -1866,7 +1872,7 @@ private struct RouteSearchSheet: View {
                 isResolvingSelection = false
 
                 guard let item = response?.mapItems.first else {
-                    errorMessage = error?.localizedDescription ?? "Could not resolve that location."
+                    errorMessage = error?.localizedDescription ?? "No se pudo encontrar ese lugar."
                     return
                 }
 
@@ -1903,9 +1909,9 @@ struct BookmarksView: View {
             Group {
                 if bookmarks.isEmpty {
                     ContentUnavailableView(
-                        "No Bookmarks",
+                        "Sin favoritos",
                         systemImage: "bookmark.slash",
-                        description: Text("Drop a pin on the map and tap the bookmark icon to save a location.")
+                        description: Text("Pon un punto en el mapa y toca el icono de favorito para guardarlo.")
                     )
                 } else {
                     List {
@@ -1926,7 +1932,7 @@ struct BookmarksView: View {
                     }
                 }
             }
-            .navigationTitle("Bookmarks")
+            .navigationTitle("Favoritos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !bookmarks.isEmpty {

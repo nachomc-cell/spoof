@@ -133,6 +133,7 @@ struct RunningProcessQuery: EntityStringQuery {
 
 struct EnableJITIntent: AppIntent, ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "Enable JIT"
+    static var isDiscoverable: Bool = false
     static var description = IntentDescription(
         "Enables JIT compilation for an installed app using StikDebug.",
         categoryName: "StikDebug"
@@ -207,6 +208,7 @@ struct EnableJITIntent: AppIntent, ForegroundContinuableIntent {
 
 struct KillProcessIntent: AppIntent {
     static var title: LocalizedStringResource = "Kill Process"
+    static var isDiscoverable: Bool = false
     static var description = IntentDescription(
         "Terminates a running process on the device using StikDebug.",
         categoryName: "StikDebug"
@@ -256,41 +258,6 @@ struct KillProcessIntent: AppIntent {
             LogManager.shared.addErrorLog("Failed to kill \(targetName) via Shortcut: \(reason)")
             return .result(value: "Failed to kill \(targetName): \(reason)")
         }
-    }
-}
-
-// MARK: - Shortcuts Provider
-
-struct StikDebugShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: EnableJITIntent(),
-            phrases: [
-                "Enable JIT for \(\.$app) with \(.applicationName)",
-                "Enable JIT for \(\.$app) using \(.applicationName)",
-                "Enable JIT for \(\.$app) in \(.applicationName)",
-                "\(.applicationName) enable JIT for \(\.$app)",
-                "\(.applicationName) enable JIT",
-                "Use \(.applicationName) to enable JIT for \(\.$app)",
-                "Use \(.applicationName) to enable JIT"
-            ],
-            shortTitle: "Enable JIT",
-            systemImageName: "bolt.fill"
-        )
-        AppShortcut(
-            intent: KillProcessIntent(),
-            phrases: [
-                "Kill \(\.$process) with \(.applicationName)",
-                "Kill \(\.$process) using \(.applicationName)",
-                "Kill \(\.$process) in \(.applicationName)",
-                "\(.applicationName) kill \(\.$process)",
-                "\(.applicationName) kill process",
-                "Use \(.applicationName) to kill \(\.$process)",
-                "Use \(.applicationName) to stop \(\.$process)"
-            ],
-            shortTitle: "Kill Process",
-            systemImageName: "xmark.circle.fill"
-        )
     }
 }
 

@@ -17,7 +17,7 @@
 		</dict>
 	</array>
 		<key>NSLocalNetworkUsageDescription</key>
-	<string>StikDebug discovers this iPhone's Remote Pairing service to enable JIT.</string>
+	<string>Spoof busca el servicio Remote Pairing de este iPhone para conectarse.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_remotepairing._tcp</string>

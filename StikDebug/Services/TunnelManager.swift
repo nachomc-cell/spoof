@@ -52,7 +52,7 @@ final class TunnelManager: ObservableObject {
         let targetIP = DeviceConnectionContext.targetIPAddress
         let pairingFileURL = PairingFileStore.prepareURL()
         guard FileManager.default.fileExists(atPath: pairingFileURL.path) else {
-            let error = ConnectionDiagnostics.annotate(NSError(domain: "StikDebug", code: -17, userInfo: [NSLocalizedDescriptionKey: "Pairing file not found."]), stage: .pairingFile, targetIP: targetIP)
+            let error = ConnectionDiagnostics.annotate(NSError(domain: "StikDebug", code: -17, userInfo: [NSLocalizedDescriptionKey: "No se encuentra el archivo de emparejamiento."]), stage: .pairingFile, targetIP: targetIP)
             finishStart(.failure(error), diagnosis: ConnectionDiagnosis(problem: .pairingFile, isLocal: targetIP == DeviceConnectionContext.defaultTargetIPAddress), showErrorUI: showErrorUI)
             return
         }
@@ -156,7 +156,7 @@ final class TunnelManager: ObservableObject {
         }
 
         showAlert(
-            title: "Connection Error".localized,
+            title: "Error de conexión".localized,
             message: tunnelConnectionAlertMessage(for: error, diagnosis: lastDiagnosis),
             showOk: false,
             showTryAgain: true
@@ -171,11 +171,11 @@ final class TunnelManager: ObservableObject {
         LogManager.shared.addInfoLog("Pairing file reported invalid; keeping existing file")
 
         showAlert(
-            title: "Invalid Pairing File".localized,
+            title: "Archivo de emparejamiento no válido".localized,
             message: tunnelConnectionAlertMessage(for: error, diagnosis: lastDiagnosis),
             showOk: true,
             showTryAgain: false,
-            primaryButtonText: String(localized: "Select New File")
+            primaryButtonText: String(localized: "Elegir otro archivo")
         ) { _ in
             NotificationCenter.default.post(name: NSNotification.Name("ShowPairingFilePicker"), object: nil)
         }
@@ -204,7 +204,7 @@ private func tunnelConnectionLogMessage(for error: NSError) -> String {
 }
 
 private func tunnelConnectionAlertMessage(for error: NSError, diagnosis: ConnectionDiagnosis?) -> String {
-    let summary = diagnosis.map { "\($0.title)\n\($0.message)" } ?? "Unlock the target device and try again."
+    let summary = diagnosis.map { "\($0.title)\n\($0.message)" } ?? "Desbloquea el iPhone y vuelve a intentarlo."
     let detail = diagnosis?.hasSimpleError == true ? "" : "\n\nCode \(error.code): \(error.localizedDescription)"
     return """
     \(summary)\(detail)
