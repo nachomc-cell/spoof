@@ -339,6 +339,9 @@ final class DiagnosticLog: NSObject {
             .compactMap { $0 }
             .removeDuplicates { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
             .sink { [weak self] c in
+                // Durante una ruta la coordenada cambia cada segundo; eso ya
+                // queda en "send" y "route_tick".
+                guard session.routeCoordinates == nil else { return }
                 self?.log("sim", ["target_lat": c.latitude, "target_lon": c.longitude])
             }
             .store(in: &cancellables)

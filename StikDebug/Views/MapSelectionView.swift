@@ -42,14 +42,7 @@ private struct RouteSimulationPlan {
 
 private enum RouteSimulationDefaults {
     static let pathSamplingDistance: CLLocationDistance = 10
-    static let playbackTickInterval: TimeInterval = 0.5
-    static let minimumSpeedMetersPerSecond: CLLocationSpeed = 1.0
     static let importedRouteFallbackSpeedMetersPerSecond: CLLocationSpeed = 13.4
-}
-
-private struct RoutePlaybackSample {
-    let coordinate: CLLocationCoordinate2D
-    let delayFromPrevious: TimeInterval
 }
 
 private struct OpenStreetMapWay {
@@ -303,51 +296,26 @@ private func nearestSpeedLimit(
     return bestMatch.speed
 }
 
-private func buildPlaybackSamples(
-    from displayCoordinates: [CLLocationCoordinate2D],
-    speedWays: [OpenStreetMapWay],
-    fallbackSpeedMetersPerSecond: CLLocationSpeed
-) -> [RoutePlaybackSample] {
-    guard let firstCoordinate = displayCoordinates.first else { return [] }
-
-    var samples = [RoutePlaybackSample(coordinate: firstCoordinate, delayFromPrevious: 0)]
-
-    for (start, end) in zip(displayCoordinates, displayCoordinates.dropFirst()) {
-        let segmentDistance = CLLocation(latitude: start.latitude, longitude: start.longitude)
-            .distance(from: CLLocation(latitude: end.latitude, longitude: end.longitude))
-        guard segmentDistance > 0 else { continue }
-
-        let speedLimit = nearestSpeedLimit(forSegmentFrom: start, to: end, using: speedWays) ?? fallbackSpeedMetersPerSecond
-        let clampedSpeed = max(speedLimit, RouteSimulationDefaults.minimumSpeedMetersPerSecond)
-        let segmentTravelTime = segmentDistance / clampedSpeed
-        let segmentStepCount = max(1, Int(ceil(segmentTravelTime / RouteSimulationDefaults.playbackTickInterval)))
-        let stepDelay = segmentTravelTime / Double(segmentStepCount)
-
-        for index in 1...segmentStepCount {
-            let coordinate = interpolateCoordinate(
-                from: start,
-                to: end,
-                fraction: Double(index) / Double(segmentStepCount)
-            )
-            if samples.last.map({ CoordinateSnapshot($0.coordinate) }) != CoordinateSnapshot(coordinate) {
-                samples.append(RoutePlaybackSample(coordinate: coordinate, delayFromPrevious: stepDelay))
-            }
-        }
-    }
-
-    return samples
-}
-
+/// Descarga los límites de velocidad de OpenStreetMap y calcula el plan de
+/// movimiento (Services/Motion). De momento siempre con el perfil Coche;
+/// el selector de modo llega en el paso 3 de la Fase 2.
 private func prefetchRoutePlaybackSamples(
     displayCoordinates: [CLLocationCoordinate2D],
-    fallbackSpeedMetersPerSecond: CLLocationSpeed
-) async -> [RoutePlaybackSample] {
-    let speedWays = (try? await fetchOpenStreetMapWays(for: displayCoordinates)) ?? []
-    return buildPlaybackSamples(
-        from: displayCoordinates,
-        speedWays: speedWays,
-        fallbackSpeedMetersPerSecond: fallbackSpeedMetersPerSecond
+    fallbackSpeedMetersPerSecond: CLLocationSpeed,
+    profile: TransportProfile = .preset(.car)
+) async -> MotionPlan {
+    let speedWays = profile.speedLimitFactor == nil
+        ? []
+        : ((try? await fetchOpenStreetMapWays(for: displayCoordinates)) ?? [])
+    let speedProfile = SpeedPlanner.plan(
+        coordinates: displayCoordinates,
+        profile: profile,
+        appleAverageSpeed: fallbackSpeedMetersPerSecond,
+        speedLimit: speedWays.isEmpty ? nil : { start, end in
+            nearestSpeedLimit(forSegmentFrom: start, to: end, using: speedWays)
+        }
     )
+    return MotionPlan(profile: speedProfile)
 }
 
 private enum CoordinateImportError: LocalizedError {
@@ -739,7 +707,6 @@ struct LocationSimulationView: View {
     @State private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     @State private var routeLoadTask: Task<Void, Never>?
     @State private var routeSpeedPrefetchTask: Task<Void, Never>?
-    @State private var routePlaybackTask: Task<Void, Never>?
     @State private var isBusy = false
     @State private var isLoadingRoute = false
     @State private var isPrefetchingRouteSpeeds = false
@@ -756,7 +723,8 @@ struct LocationSimulationView: View {
     @State private var routeEndSelection: RouteSearchSelection?
     @State private var routePlan: RouteSimulationPlan?
     @State private var routePolyline: MKPolyline?
-    @State private var routePlaybackSamples: [RoutePlaybackSample] = []
+    @State private var routeMotionPlan: MotionPlan?
+    @ObservedObject private var routePlayer = RoutePlayer.shared
     @State private var routePlaybackCoordinate: CLLocationCoordinate2D?
     @State private var simulatedCoordinate: CLLocationCoordinate2D?
     @State private var routeRequestID = UUID()
@@ -796,11 +764,11 @@ struct LocationSimulationView: View {
     }
 
     private var hasActiveSimulation: Bool {
-        simulationSession.isActive || simulatedCoordinate != nil || routePlaybackTask != nil
+        simulationSession.isActive || simulatedCoordinate != nil || routePlayer.isActive
     }
 
     private var isRouteRunning: Bool {
-        routePlaybackTask != nil || simulationSession.routeCoordinates != nil
+        routePlayer.isActive || simulationSession.routeCoordinates != nil
     }
 
     private var hasRouteContext: Bool {
@@ -823,7 +791,8 @@ struct LocationSimulationView: View {
             value: routePlan.distance / 1000,
             unit: UnitLength.kilometers
         ).formatted(.measurement(width: .abbreviated, usage: .road))
-        let durationText = Self.routeDurationFormatter.string(from: routePlan.expectedTravelTime)
+        let duration = routeMotionPlan?.duration ?? routePlan.expectedTravelTime
+        let durationText = Self.routeDurationFormatter.string(from: duration)
         if let durationText, !durationText.isEmpty {
             return "\(distanceText) • llegada en \(durationText)"
         }
@@ -832,7 +801,14 @@ struct LocationSimulationView: View {
 
     private var routeStatusText: String {
         if simulationSession.routeCoordinates != nil {
-            return "Simulación de ruta activa."
+            guard let state = routePlayer.state, routePlayer.isActive else {
+                return "Simulación de ruta activa."
+            }
+            let speed = Int((state.speed * 3.6).rounded())
+            let remaining = Measurement(value: routePlayer.remainingDistance / 1000, unit: UnitLength.kilometers)
+                .formatted(.measurement(width: .abbreviated, usage: .road))
+            let stop = state.isDwelling ? " · en parada" : ""
+            return "En ruta · \(speed) km/h · quedan \(remaining)\(stop)"
         }
         if isLoadingRoute {
             return "Calculando ruta…"
@@ -1000,6 +976,10 @@ struct LocationSimulationView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .connectFlowReady).receive(on: DispatchQueue.main)) { _ in
             runPendingFlowSimulation()
+        }
+        .onReceive(routePlayer.$state.receive(on: DispatchQueue.main)) { state in
+            guard routePlayer.isActive, let state else { return }
+            routePlaybackCoordinate = state.coordinate
         }
         .task(id: locationConnectionNotice) {
             guard locationConnectionNotice != nil else { return }
@@ -1233,7 +1213,7 @@ struct LocationSimulationView: View {
         routeSpeedPrefetchTask = nil
         routeRequestID = UUID()
         setRoutePlan(nil)
-        routePlaybackSamples = []
+        routeMotionPlan = nil
         routePlaybackCoordinate = nil
         isLoadingRoute = false
         isPrefetchingRouteSpeeds = false
@@ -1275,7 +1255,7 @@ struct LocationSimulationView: View {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard routeRequestID == requestID else { return }
-                routePlaybackSamples = playbackSamples
+                routeMotionPlan = playbackSamples
                 isPrefetchingRouteSpeeds = false
             }
         }
@@ -1351,7 +1331,7 @@ struct LocationSimulationView: View {
                         isLoadingRoute ||
                         isPrefetchingRouteSpeeds ||
                         routePlan == nil ||
-                        routePlaybackSamples.isEmpty
+                        routeMotionPlan == nil
                     )
 
                 Button("Restablecer", action: resetRouteSelection)
@@ -1438,7 +1418,8 @@ struct LocationSimulationView: View {
     private func simulateRoute() {
         guard pairingExists,
               let routePlan,
-              let firstCoordinate = routePlaybackSamples.first?.coordinate,
+              let motionPlan = routeMotionPlan,
+              let firstCoordinate = motionPlan.profile.points.first,
               !isBusy else {
             return
         }
@@ -1458,7 +1439,7 @@ struct LocationSimulationView: View {
             )
             simulatedCoordinate = nil
             routePlaybackCoordinate = firstCoordinate
-            startRoutePlayback(routeID: routeID)
+            startRoutePlayback(routeID: routeID, plan: motionPlan)
         }
     }
 
@@ -1535,8 +1516,7 @@ struct LocationSimulationView: View {
     }
 
     private func cancelRoutePlayback(resetMarker: Bool) {
-        routePlaybackTask?.cancel()
-        routePlaybackTask = nil
+        RoutePlayer.shared.stop()
         if resetMarker {
             routePlaybackCoordinate = nil
         }
@@ -1559,7 +1539,7 @@ struct LocationSimulationView: View {
         setRoutePlan(nil)
         routeStartSelection = nil
         routeEndSelection = nil
-        routePlaybackSamples = []
+        routeMotionPlan = nil
         routePlaybackCoordinate = nil
         isLoadingRoute = false
         isPrefetchingRouteSpeeds = false
@@ -1569,7 +1549,7 @@ struct LocationSimulationView: View {
         routeLoadTask?.cancel()
         routeSpeedPrefetchTask?.cancel()
         setRoutePlan(nil)
-        routePlaybackSamples = []
+        routeMotionPlan = nil
 
         guard let routeStart = routeStartSelection?.coordinate,
               let routeEnd = routeEndSelection?.coordinate else {
@@ -1636,7 +1616,7 @@ struct LocationSimulationView: View {
                         guard !Task.isCancelled else { return }
                         await MainActor.run {
                             guard routeRequestID == requestID else { return }
-                            routePlaybackSamples = playbackSamples
+                            routeMotionPlan = playbackSamples
                             isPrefetchingRouteSpeeds = false
                         }
                     }
@@ -1660,55 +1640,38 @@ struct LocationSimulationView: View {
         }
     }
 
-    private func startRoutePlayback(routeID: UUID) {
-        routePlaybackTask = Task {
-            var lastSuccessfulCoordinate = routePlaybackSamples.first?.coordinate
-
-            for sample in routePlaybackSamples.dropFirst() {
-                try? await Task.sleep(for: .seconds(sample.delayFromPrevious))
-                guard !Task.isCancelled,
-                      LocationSimulationSession.shared.isCurrentRoute(routeID) else {
-                    return
-                }
-
-                let code = await sendLocationUpdate(for: sample.coordinate)
+    /// Reproducción a 1 Hz con RoutePlayer (Services/Motion). El primer punto
+    /// ya se ha enviado en simulateRoute().
+    private func startRoutePlayback(routeID: UUID, plan: MotionPlan) {
+        let ip = deviceIP
+        let pairing = pairingFilePath
+        RoutePlayer.shared.start(
+            plan: plan,
+            send: { coordinate in
+                guard LocationSimulationSession.shared.isCurrentRoute(routeID) else { return 0 }
+                return simulate_location(ip, coordinate.latitude, coordinate.longitude, pairing)
+            },
+            onFinish: { lastCoordinate in
                 guard LocationSimulationSession.shared.isCurrentRoute(routeID) else { return }
-                guard code == 0 else {
-                    await MainActor.run {
-                        routePlaybackTask = nil
-                        routePlaybackCoordinate = lastSuccessfulCoordinate
-                        LocationSimulationSession.shared.clearRoute()
-                        if let lastSuccessfulCoordinate {
-                            startResendLoop(with: lastSuccessfulCoordinate)
-                        }
-                        alertTitle = "Error en la simulación de ruta"
-                        alertMessage = "No se pudo continuar la simulación de ruta (error \(code))."
-                        connectionErrorMessage = "Código \(code): no se pudo continuar la simulación de ruta."
-                        locationConnectionNotice = nil
-                        showAlert = true
-                    }
-                    return
-                }
-
-                lastSuccessfulCoordinate = sample.coordinate
-                await MainActor.run {
-                    routePlaybackCoordinate = sample.coordinate
-                    LocationSimulationSession.shared.updateCoordinate(sample.coordinate)
-                }
-            }
-
-            await MainActor.run {
+                // La ruta ha terminado: se queda en el destino con el reenvío de 4 s.
+                LocationSimulationSession.shared.clearRoute()
+                routePlaybackCoordinate = lastCoordinate
+                startResendLoop(with: lastCoordinate)
+            },
+            onFailure: { code, lastSuccessfulCoordinate in
                 guard LocationSimulationSession.shared.isCurrentRoute(routeID) else { return }
-                routePlaybackTask = nil
-                // The route has ended; while it stays set, isRouteRunning keeps
-                // map taps, search, bookmarks and Reset disabled.
+                routePlaybackCoordinate = lastSuccessfulCoordinate
                 LocationSimulationSession.shared.clearRoute()
                 if let lastSuccessfulCoordinate {
-                    routePlaybackCoordinate = lastSuccessfulCoordinate
                     startResendLoop(with: lastSuccessfulCoordinate)
                 }
+                alertTitle = "Error en la simulación de ruta"
+                alertMessage = "No se pudo continuar la simulación de ruta (error \(code))."
+                connectionErrorMessage = "Código \(code): no se pudo continuar la simulación de ruta."
+                locationConnectionNotice = nil
+                showAlert = true
             }
-        }
+        )
     }
 
     private func sendLocationUpdate(for coordinate: CLLocationCoordinate2D) async -> Int32 {

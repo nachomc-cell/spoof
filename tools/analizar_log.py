@@ -212,6 +212,24 @@ def summary(events, timeline, threshold):
     if warnings:
         out.append("AVISOS TÚNEL %d (normal con datos móviles y simulación activa)" % len(warnings))
 
+    starts = [e for e in events if e["ev"] == "route_start"]
+    for start_ev in starts:
+        end_ev = next((e for e in events if e["ev"] == "route_end" and e["_t"] >= start_ev["_t"]), None)
+        ticks = [e for e in events if e["ev"] == "route_tick"
+                 and start_ev["_t"] <= e["_t"] <= (end_ev["_t"] if end_ev else e["_t"])]
+        skipped = sum(1 for e in ticks if e.get("skipped"))
+        send_ms = [e.get("send_ms", 0) for e in ticks if "send_ms" in e]
+        speeds = [e.get("v_kmh", 0) for e in ticks if "v_kmh" in e]
+        real = (end_ev["_t"] - start_ev["_t"]).total_seconds() if end_ev else None
+        out.append("RUTA         %s %s, %d m, prevista %s, real %s, fin: %s" % (
+            fmt(start_ev["_t"]), start_ev.get("mode"), start_ev.get("distance_m", 0),
+            fmt_dur(start_ev.get("duration_s", 0)),
+            fmt_dur(real) if real is not None else "sin terminar",
+            end_ev.get("reason") if end_ev else "—"))
+        if ticks:
+            out.append("               ticks registrados %d, saltados %d, envío máx. %s ms, velocidad máx. %s km/h" % (
+                len(ticks), skipped, max(send_ms) if send_ms else "—", max(speeds) if speeds else "—"))
+
     flows = [e for e in events if e["ev"] == "flow"]
     if flows:
         out.append("FLUJO AVIÓN  " + " → ".join(
