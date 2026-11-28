@@ -56,6 +56,10 @@ final class ConnectFlow: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var pendingCoordinate: CLLocationCoordinate2D?
+    /// La red actual es solo datos móviles (sin WiFi).
+    @Published private(set) var isCellularOnly = false
+    /// NWPathMonitor ya ha informado al menos una vez.
+    @Published private(set) var networkKnown = false
 
     private let monitor = NWPathMonitor()
     private var hasWiFi = false
@@ -186,6 +190,9 @@ final class ConnectFlow: ObservableObject {
         hasPath = true
         hasWiFi = wifi
         hasCellular = cellular
+        if !networkKnown { networkKnown = true }
+        let cellularOnly = cellular && !wifi
+        if isCellularOnly != cellularOnly { isCellularOnly = cellularOnly }
 
         switch phase {
         case .waitingAirplaneOn where !cellular:

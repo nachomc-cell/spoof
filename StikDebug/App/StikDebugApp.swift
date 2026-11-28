@@ -43,7 +43,9 @@ struct StikDebugApp: App {
                         "level": "warning",
                         "msg": "foreground_reconnect_skipped_sim_active"
                     ])
-                } else {
+                } else if !ConnectFlow.shared.isCellularOnly {
+                    // Con solo datos móviles fallaría: se conecta en el flujo
+                    // del modo avión al tocar Simular.
                     startTunnelInBackground(showErrorUI: false)
                 }
             }

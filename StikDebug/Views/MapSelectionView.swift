@@ -969,6 +969,10 @@ struct LocationSimulationView: View {
                 Group {
                     if connectFlow.isActive {
                         ConnectFlowBanner(flow: connectFlow)
+                    } else if connectFlow.isCellularOnly && !simulationSession.isActive && !tunnel.isConnected {
+                        Label("Con datos móviles: elige un punto y toca «Simular ubicación». Spoof te pedirá el modo avión solo unos segundos.", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     } else if let notice = locationConnectionNotice {
                         Label(notice, systemImage: "airplane")
                             .font(.subheadline)
@@ -1083,12 +1087,7 @@ struct LocationSimulationView: View {
             // Sin la pestaña JIT, el túnel general (y el montaje de la DDI)
             // se arranca aquí. Con una simulación activa no se toca: la
             // simulación usa su propio túnel.
-            // Con solo datos móviles no se intenta (fallaría y mostraría un
-            // error): el túnel se abre en el flujo del modo avión.
-            if !simulationSession.isActive && !tunnel.isConnected && !tunnel.isStarting
-                && !ConnectFlow.shared.shouldUseAirplaneFlow() {
-                startTunnelInBackground()
-            }
+            Task { await autoConnectIfPossible() }
             if let routeCoordinates = simulationSession.routeCoordinates {
                 coordinate = nil
                 routePolyline = makeRoutePolyline(for: routeCoordinates)
@@ -1392,6 +1391,22 @@ struct LocationSimulationView: View {
             startResendLoop(with: coord)
             if fromFlow { ConnectFlow.shared.connectSucceeded() }
         }
+    }
+
+    /// Al abrir Ubicación se intenta el túnel general solo si puede funcionar
+    /// (WiFi o sin red). Con solo datos móviles fallaría siempre, así que no se
+    /// intenta: el túnel se abre en el flujo del modo avión al tocar Simular.
+    /// Nunca muestra alerta; el estado se ve en el aviso superior.
+    @MainActor
+    private func autoConnectIfPossible() async {
+        var waited = 0.0
+        while !connectFlow.networkKnown && waited < 2 {
+            try? await Task.sleep(for: .milliseconds(100)); waited += 0.1
+        }
+        guard !simulationSession.isActive, !connectFlow.isActive,
+              !tunnel.isConnected, !tunnel.isStarting,
+              !connectFlow.isCellularOnly else { return }
+        startTunnelInBackground(showErrorUI: false)
     }
 
     /// El flujo ya está sin datos móviles: se asegura el túnel general (que
