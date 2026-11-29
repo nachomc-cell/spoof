@@ -171,17 +171,8 @@ final class SimulationHealth: ObservableObject {
             if ConnectFlow.shared.useShortcuts && ConnectFlow.shared.isCellularOnly {
                 ConnectFlow.shared.beginRepair()
             }
-            return
         }
-        let content = UNMutableNotificationContent()
-        content.title = "Spoof ha perdido la conexión"
-        content.body = ConnectFlow.shared.isCellularOnly
-            ? "Abre Spoof: hace falta el modo avión unos segundos para reconectar."
-            : "Abre Spoof para reconectar la simulación."
-        content.sound = .default
-        UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "spoof.connection-lost", content: content, trigger: nil)
-        )
+        NotificationManager.shared.connectionLost(cellularOnly: ConnectFlow.shared.isCellularOnly)
     }
 
     private func publish(_ newState: State) {

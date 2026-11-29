@@ -14,6 +14,7 @@ private enum SettingsLinks {
 
 struct SettingsView: View {
     @StateObject private var onDevicePairing = OnDevicePairingService.shared
+    @ObservedObject private var notifications = NotificationManager.shared
     @AppStorage(ConnectFlow.Keys.useShortcuts) private var useAirplaneShortcuts = false
     @AppStorage(VPNWatchdog.Keys.enabled) private var vpnWatchdogEnabled = true
     @AppStorage(VPNWatchdog.Keys.shortcutName) private var vpnShortcutName = ""
@@ -70,6 +71,25 @@ struct SettingsView: View {
                 }
 
                 StatusSection()
+
+                if notifications.authorization == .denied {
+                    Section {
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Notificaciones desactivadas").font(.subheadline.weight(.semibold))
+                                Text("Spoof no podrá avisarte de que la simulación sigue activa, de una conexión perdida ni de la renovación. Actívalas en Ajustes de iOS ▸ Apps ▸ Spoof ▸ Notificaciones ▸ Permitir notificaciones.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "bell.slash.fill").foregroundStyle(.orange)
+                        }
+                        Button("Abrir Ajustes de iOS") {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                    }
+                }
 
                 Section("Emparejamiento") {
                     NavigationLink {
@@ -246,6 +266,7 @@ struct SettingsView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
+            notifications.refreshAuthorization()
             targetDeviceIPInput = targetDeviceIP
             remotePairingPortInput = remotePairingPortOverride
         }

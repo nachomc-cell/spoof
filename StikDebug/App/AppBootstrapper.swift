@@ -11,7 +11,9 @@ enum AppBootstrapper {
     static func configure() {
         IdeviceLogFileManager.shared.prepareForLogging()
         DiagnosticLog.shared.start()
-        // Permiso de notificaciones al primer arranque y recordatorios de renovación.
+        // Notificaciones: permiso al primer arranque, categorías y delegado.
+        NotificationManager.shared.setUp()
+        // Recordatorios de renovación.
         SigningReminder.setUp()
         // Reactiva LocalDevVPN con el Atajo "VPNOn" si se desactiva.
         VPNWatchdog.shared.start()

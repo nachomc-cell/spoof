@@ -48,13 +48,9 @@ enum SigningReminder {
     static let firstReminderDay = 3
     private static let identifiers = (3...6).map { "spoof.signing-reminder-\($0)" }
 
-    /// Al arrancar: pide permiso de notificaciones (iOS solo pregunta la primera
-    /// vez), reprograma y vuelve a hacerlo cada vez que la app pasa a primer plano.
+    /// Al arrancar: reprograma y vuelve a hacerlo cada vez que la app pasa a primer plano.
     static func setUp() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            DiagnosticLog.shared.log("signing", ["step": "notification_permission", "granted": granted])
-            if granted { reschedule() }
-        }
+        // El permiso lo pide NotificationManager.setUp() y, si se concede, reprograma.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             reschedule()
         }
