@@ -678,6 +678,11 @@ struct LocationSimulationView: View {
         }
     }
 
+    /// Esperando una salida programada: la app queda bloqueada en ese modo.
+    private var isWaitingDeparture: Bool {
+        scheduled.status == .waiting && !routePlayer.isActive
+    }
+
     private var routeStatusText: String {
         if simulationSession.routeCoordinates != nil {
             guard let state = routePlayer.state, routePlayer.isActive else {
@@ -824,13 +829,13 @@ struct LocationSimulationView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if connectFlow.isActive || health.state != .healthy || (scheduled.status != .none && !routePlayer.isActive) || locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
+            if connectFlow.isActive || health.state != .healthy || scheduled.status == .interrupted || locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
                 Group {
                     if connectFlow.isActive {
                         ConnectFlowBanner(flow: connectFlow)
                     } else if health.state != .healthy {
                         SimulationHealthBanner(health: health, flow: connectFlow)
-                    } else if scheduled.status != .none && !routePlayer.isActive {
+                    } else if scheduled.status == .interrupted {
                         ScheduledDepartureBanner(
                             scheduled: scheduled,
                             onCancel: { ScheduledDeparture.shared.cancel() },
@@ -901,7 +906,8 @@ struct LocationSimulationView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         // Durante la ruta se ocultan el buscador y los botones superiores.
-        .toolbar(routePlayer.isActive ? .hidden : .visible, for: .navigationBar)
+        .toolbar(routePlayer.isActive || isWaitingDeparture ? .hidden : .visible, for: .navigationBar)
+        .toolbar(isWaitingDeparture ? .hidden : .visible, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarLeading) {
                 Button {
@@ -1216,7 +1222,15 @@ struct LocationSimulationView: View {
 
     @ViewBuilder
     private var routeControls: some View {
-        if routePlayer.isActive {
+        if isWaitingDeparture {
+            ScheduledWaitingCard(
+                scheduled: scheduled,
+                plan: routeMotionPlan,
+                modeTitle: currentRouteProfile.mode.title,
+                onDepartNow: startScheduledRoute,
+                onCancel: { ScheduledDeparture.shared.cancel() }
+            )
+        } else if routePlayer.isActive {
             RouteNavigationCard(
                 player: routePlayer,
                 modeTitle: currentRouteProfile.mode.title,
@@ -1430,7 +1444,7 @@ struct LocationSimulationView: View {
     }
 
     private func applySelection(_ coordinate: CLLocationCoordinate2D) {
-        guard !isRouteRunning else { return }
+        guard !isRouteRunning, !isWaitingDeparture else { return }
         if hasRouteContext {
             resetRouteSelection()
         }

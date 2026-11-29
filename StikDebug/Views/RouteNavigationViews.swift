@@ -572,3 +572,102 @@ struct ScheduledDepartureBanner: View {
         return "\(s) s"
     }
 }
+
+/// Pantalla de espera de una salida programada: ocupa el panel inferior como
+/// la navegación y explica qué está pasando y qué no hacer.
+struct ScheduledWaitingCard: View {
+    @ObservedObject var scheduled: ScheduledDeparture
+    let plan: MotionPlan?
+    let modeTitle: String
+    let onDepartNow: () -> Void
+    let onCancel: () -> Void
+    @State private var confirmCancel = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(spacing: 14) {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.badge.checkmark.fill")
+                        .foregroundStyle(.blue)
+                    Text("Salida programada")
+                        .font(.headline)
+                }
+
+                if let trip = scheduled.trip {
+                    HStack {
+                        metric(value: countdown(trip.date.timeIntervalSince(context.date)), label: "para salir")
+                        metric(value: RouteFormat.clock(trip.date), label: "Salida")
+                        metric(value: plan.map { RouteFormat.clock(trip.date.addingTimeInterval($0.duration)) } ?? "–",
+                               label: "Llegada")
+                    }
+
+                    Text("\(trip.start.title) → \(trip.end.title)\(plan.map { " · \(RouteFormat.distance($0.distance))" } ?? "") · \(modeTitle)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    explanation("location.fill", "Ya estás en el origen. La ruta empezará sola a la hora de salida.")
+                    explanation("lock.iphone", "Puedes bloquear el iPhone o usar otras apps mientras esperas.")
+                    explanation("xmark.app", "No cierres Spoof desde el selector de apps: iOS no permite que se vuelva a abrir sola.")
+                    explanation("bell.badge", "Si iOS la cierra (reinicio, falta de memoria…), recibirás una notificación para salir a mano.")
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+                HStack(spacing: 10) {
+                    Button { confirmCancel = true } label: {
+                        Text("Cancelar salida")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonBorderShape(.capsule)
+                    .spoofGlassButton(tint: .red)
+
+                    Button(action: onDepartNow) {
+                        Text("Salir ahora")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonBorderShape(.capsule)
+                    .spoofGlassButton(prominent: true, tint: .green)
+                    .disabled(plan == nil)
+                }
+            }
+        }
+        .padding(16)
+        .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .confirmationDialog("¿Cancelar la salida programada?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button("Cancelar salida", role: .destructive, action: onCancel)
+            Button("Seguir esperando", role: .cancel) {}
+        } message: {
+            Text("Seguirás en el origen hasta que detengas la simulación.")
+        }
+    }
+
+    private func metric(value: String, label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func explanation(_ icon: String, _ text: String) -> some View {
+        Label {
+            Text(text).font(.footnote)
+        } icon: {
+            Image(systemName: icon).foregroundStyle(.secondary)
+        }
+    }
+
+    private func countdown(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds.rounded(.up)))
+        if s >= 3600 { return "\(s / 3600):\(String(format: "%02d", (s % 3600) / 60))h" }
+        return "\(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
