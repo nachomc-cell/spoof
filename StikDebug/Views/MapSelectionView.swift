@@ -1307,7 +1307,8 @@ struct LocationSimulationView: View {
                 onToggleFavorite: togglePlaceFavorite,
                 onStop: clear,
                 onSimulate: simulate,
-                onClose: { coordinate = nil }
+                onClose: { coordinate = nil },
+                showsClose: !hasActiveSimulation
             )
             .task(id: CoordinateSnapshot(coord)) {
                 pinPlaceName = nil

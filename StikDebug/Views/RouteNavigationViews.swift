@@ -697,6 +697,9 @@ struct PlaceCard: View {
     let onStop: () -> Void
     let onSimulate: () -> Void
     let onClose: () -> Void
+    /// Con la simulación activa no se puede cerrar la tarjeta (hay que
+    /// poder pulsar Detener); la X vuelve al detenerla.
+    var showsClose = true
 
     var body: some View {
         VStack(spacing: 12) {
@@ -719,14 +722,16 @@ struct PlaceCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.headline)
-                        .frame(width: 36, height: 36)
+                if showsClose {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.headline)
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonBorderShape(.circle)
+                    .spoofGlassButton()
+                    .accessibilityLabel("Cerrar")
                 }
-                .buttonBorderShape(.circle)
-                .spoofGlassButton()
-                .accessibilityLabel("Cerrar")
             }
 
             HStack(spacing: 10) {
