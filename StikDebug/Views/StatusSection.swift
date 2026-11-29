@@ -46,6 +46,9 @@ struct StatusSection: View {
             if let signing, signing.daysLeft < 2 {
                 Text("La firma caduca pronto: renueva Spoof en SideStore para que no deje de abrirse.")
                     .foregroundStyle(.orange)
+            } else if let signing, SigningReminder.daysSinceRefresh(signing) >= Double(SigningReminder.firstReminderDay) {
+                Text("Hace \(Int(SigningReminder.daysSinceRefresh(signing))) días que no se renueva. Renueva tus apps en SideStore (con WiFi).")
+                    .foregroundStyle(.orange)
             }
         }
         .onAppear { signing = SigningInfo.current() }

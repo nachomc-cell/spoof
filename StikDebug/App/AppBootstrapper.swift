@@ -11,6 +11,8 @@ enum AppBootstrapper {
     static func configure() {
         IdeviceLogFileManager.shared.prepareForLogging()
         DiagnosticLog.shared.start()
+        // Permiso de notificaciones al primer arranque y recordatorios de renovación.
+        SigningReminder.setUp()
         registerDefaultSettings()
         ensureKeepAliveSelection()
         applyDocumentPickerCopyWorkaround()
