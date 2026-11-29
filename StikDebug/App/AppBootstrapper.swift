@@ -13,6 +13,8 @@ enum AppBootstrapper {
         DiagnosticLog.shared.start()
         // Permiso de notificaciones al primer arranque y recordatorios de renovación.
         SigningReminder.setUp()
+        // Reactiva LocalDevVPN con el Atajo "VPNOn" si se desactiva.
+        VPNWatchdog.shared.start()
         registerDefaultSettings()
         ensureKeepAliveSelection()
         applyDocumentPickerCopyWorkaround()

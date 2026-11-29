@@ -154,6 +154,8 @@ struct MainTabView: View {
             pendingLocationAction = .clear
         case "flow":
             ConnectFlow.shared.handleCallback(url)
+        case "vpn":
+            VPNWatchdog.shared.handleCallback(url)
         default:
             break
         }

@@ -15,6 +15,8 @@ private enum SettingsLinks {
 struct SettingsView: View {
     @StateObject private var onDevicePairing = OnDevicePairingService.shared
     @AppStorage(ConnectFlow.Keys.useShortcuts) private var useAirplaneShortcuts = false
+    @AppStorage(VPNWatchdog.Keys.enabled) private var vpnWatchdogEnabled = true
+    @AppStorage(VPNWatchdog.Keys.shortcutName) private var vpnShortcutName = ""
     @AppStorage(ConnectFlow.Keys.onShortcutName) private var airplaneOnShortcutName = ""
     @AppStorage(ConnectFlow.Keys.offShortcutName) private var airplaneOffShortcutName = ""
     @AppStorage(UserDefaults.Keys.txmOverride) private var overrideTXMDetection = false
@@ -126,6 +128,31 @@ struct SettingsView: View {
 
                 } header: {
                     Text("Mantener activa en segundo plano")
+                }
+
+                Section {
+                    Toggle(isOn: $vpnWatchdogEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Reactivar automáticamente")
+                            Text("Si LocalDevVPN está desactivado al abrir Spoof o se desactiva mientras la usas, ejecuta el Atajo al instante.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if vpnWatchdogEnabled {
+                        HStack {
+                            Text("Atajo")
+                            Spacer()
+                            TextField(VPNWatchdog.defaultShortcutName, text: $vpnShortcutName)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundStyle(.secondary)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled(true)
+                        }
+                    }
+                } header: {
+                    Text("LocalDevVPN")
+                } footer: {
+                    Text("Crea en Atajos un atajo llamado así con la acción de LocalDevVPN que la conecta. Con Spoof en segundo plano iOS no deja abrir Atajos: recibirás una notificación y, al tocarla, se ejecuta.")
                 }
 
                 Section {
