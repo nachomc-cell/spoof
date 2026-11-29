@@ -339,7 +339,6 @@ final class DiagnosticLog: NSObject {
                 if active {
                     SimulationHealth.requestNotificationPermission()
                 } else {
-                    NotificationManager.shared.simulationStopped()
                     self?.resetOkSend()
                     SimulationHealth.shared.reset()
                 }

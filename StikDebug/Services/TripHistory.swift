@@ -94,12 +94,7 @@ final class TripHistoryStore: ObservableObject {
             guard let id = self.currentRouteID,
                   let index = self.entries.firstIndex(where: { $0.id == id }) else { return }
             self.entries[index].outcome = finished ? .finished : .stopped
-            let duration = Date().timeIntervalSince(self.entries[index].date)
-            self.entries[index].actualDuration = duration
-            if finished, let end = self.entries[index].end {
-                NotificationManager.shared.routeCompleted(
-                    origin: self.entries[index].start.title, destination: end.title, duration: duration)
-            }
+            self.entries[index].actualDuration = Date().timeIntervalSince(self.entries[index].date)
             self.currentRouteID = nil
             self.save()
         }

@@ -915,7 +915,7 @@ struct LocationSimulationView: View {
             locationConnectionNotice = notification.object as? String
         }
         .onReceive(NotificationCenter.default.publisher(for: .stopSimulationRequested).receive(on: DispatchQueue.main)) { _ in
-            // Acción "Detener simulación" (notificación o widget).
+            // Petición de detener desde fuera de la vista (widget).
             guard simulationSession.isActive || routePlayer.isActive else { return }
             clear()
         }
@@ -1444,8 +1444,6 @@ struct LocationSimulationView: View {
                 if fromFlow { ConnectFlow.shared.connectFailed(code: code) }
             }
         ) {
-            // Antes de start…: ¿ya había simulación (cambio de punto)?
-            NotificationManager.shared.pointSimulationStarted(coord, alreadyActive: simulationSession.isActive && routePlaybackCoordinate == nil)
             routePlaybackCoordinate = nil
             beginBackgroundTask()
             LocationSimulationSession.shared.clearRoute()
@@ -1897,7 +1895,6 @@ struct LocationSimulationView: View {
         let ip = deviceIP
         let pairing = pairingFilePath
         if let start = routeStartSelection, let end = routeEndSelection {
-            NotificationManager.shared.routeSimulationStarted(origin: start.title, destination: end.title)
             let isCustom = routeModeRaw == TransportMode.custom.rawValue
             TripHistoryStore.shared.routeStarted(
                 start: ScheduledEndpoint(title: start.title, latitude: start.coordinate.latitude, longitude: start.coordinate.longitude),
