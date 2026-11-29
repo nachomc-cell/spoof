@@ -793,6 +793,10 @@ struct LocationSimulationView: View {
                 }
                 .mapStyle(.standard(elevation: .realistic))
                 .onTapGesture { point in
+                    // Con una ruta en pantalla (vista previa, espera o en marcha)
+                    // tocar el mapa no pone un punto ni cierra la ruta: se
+                    // cierra con la X de «Cómo llegar».
+                    guard !hasRouteContext else { return }
                     if let loc = proxy.convert(point, from: .local) {
                         applySelection(loc)
                     }
