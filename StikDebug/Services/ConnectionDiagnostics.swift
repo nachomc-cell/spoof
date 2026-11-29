@@ -187,6 +187,11 @@ enum ConnectionDiagnostics {
         return queue.sync { conditions }
     }
 
+    /// Hay una interfaz utun activa (LocalDevVPN conectado).
+    static func isTunnelInterfaceUp() -> Bool {
+        !(activeTunnelAddresses() ?? []).isEmpty
+    }
+
     private static func activeTunnelAddresses() -> Set<in_addr_t>? {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return nil }

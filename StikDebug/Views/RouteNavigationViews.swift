@@ -683,3 +683,59 @@ struct ScheduledWaitingCard: View {
         return "\(s / 60):\(String(format: "%02d", s % 60))"
     }
 }
+
+// MARK: - Punto (lugar)
+
+/// Panel inferior con el punto elegido: nombre, coordenadas, favorito y simular.
+struct PlaceCard: View {
+    let title: String
+    let coordinate: CLLocationCoordinate2D
+    let isFavorite: Bool
+    let canSimulate: Bool
+    let canStop: Bool
+    let onToggleFavorite: () -> Void
+    let onStop: () -> Void
+    let onSimulate: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button(action: onToggleFavorite) {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .font(.headline)
+                        .foregroundStyle(isFavorite ? .yellow : .primary)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonBorderShape(.circle)
+                .spoofGlassButton()
+                .accessibilityLabel(isFavorite ? "Quitar de favoritos" : "Guardar lugar en favoritos")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).lineLimit(2)
+                    Text(String(format: "%.6f, %.6f", coordinate.latitude, coordinate.longitude))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 10) {
+                Button(action: onStop) {
+                    Text("Detener").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonBorderShape(.capsule)
+                .spoofGlassButton(tint: .red)
+                .disabled(!canStop)
+
+                Button(action: onSimulate) {
+                    Text("Simular ubicación").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonBorderShape(.capsule)
+                .spoofGlassButton(prominent: true, tint: .blue)
+                .disabled(!canSimulate)
+            }
+        }
+        .padding(16)
+        .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+    }
+}

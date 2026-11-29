@@ -67,6 +67,8 @@ struct SettingsView: View {
                     .padding(.vertical, 8)
                 }
 
+                StatusSection()
+
                 Section("Emparejamiento") {
                     NavigationLink {
                         OnDevicePairingView(service: onDevicePairing)
@@ -158,14 +160,6 @@ struct SettingsView: View {
                     Text("Modo avión automático")
                 } footer: {
                     Text("Crea en la app Atajos dos atajos con la acción de modo avión: uno que lo active y otro que lo desactive, con los nombres de arriba. Sin Atajos, Spoof te pedirá que lo actives a mano y conectará sola en cuanto lo detecte.")
-                }
-
-                Section("Diagnóstico") {
-                    NavigationLink {
-                        DiagnosticLogView()
-                    } label: {
-                        Label("Registro de diagnóstico", systemImage: "waveform.path.ecg")
-                    }
                 }
 
                 Section("Avanzado") {

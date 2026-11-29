@@ -550,6 +550,7 @@ struct LocationSimulationView: View {
     @ObservedObject private var routeFavorites = RouteFavoritesStore.shared
     @ObservedObject private var tripHistory = TripHistoryStore.shared
     @State private var showHistory = false
+    @State private var pinPlaceName: String?
     @State private var showScheduleSheet = false
     @State private var coordinate: CLLocationCoordinate2D?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -1281,34 +1282,66 @@ struct LocationSimulationView: View {
     @ViewBuilder
     private var pinControls: some View {
         if let coord = coordinate {
-            Text(String(format: "%.6f, %.6f", coord.latitude, coord.longitude))
-                .font(.footnote.monospaced())
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 12) {
-                Button("Detener", action: clear)
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .disabled(!pairingExists || isBusy || !hasActiveSimulation)
-
-                Button("Simular ubicación", action: simulate)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!pairingExists || isBusy || isLoadingRoute)
-
-                Button {
-                    showSaveBookmark = true
-                } label: {
-                    Image(systemName: "bookmark")
-                }
-                .buttonStyle(.bordered)
-                .tint(.blue)
-                .disabled(isRouteRunning)
+            PlaceCard(
+                title: pinPlaceName ?? "Punto en el mapa",
+                coordinate: coord,
+                isFavorite: currentPlaceFavorite != nil,
+                canSimulate: pairingExists && !isBusy && !isLoadingRoute,
+                canStop: pairingExists && !isBusy && hasActiveSimulation,
+                onToggleFavorite: togglePlaceFavorite,
+                onStop: clear,
+                onSimulate: simulate
+            )
+            .task(id: CoordinateSnapshot(coord)) {
+                pinPlaceName = nil
+                pinPlaceName = await Self.placeName(for: coord)
             }
         } else {
             Text("Toca el mapa para poner un punto")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .spoofGlass(in: Capsule())
         }
+    }
+
+    // MARK: - Lugares favoritos
+
+    private var currentPlaceFavorite: LocationBookmark? {
+        guard let coord = coordinate else { return nil }
+        let here = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+        return bookmarks.first {
+            CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: here) < 30
+        }
+    }
+
+    private func togglePlaceFavorite() {
+        if let existing = currentPlaceFavorite {
+            bookmarks.removeAll { $0.id == existing.id }
+            saveBookmarks()
+            return
+        }
+        guard let coord = coordinate else { return }
+        bookmarks.insert(LocationBookmark(
+            name: pinPlaceName ?? String(format: "%.5f, %.5f", coord.latitude, coord.longitude),
+            latitude: coord.latitude,
+            longitude: coord.longitude
+        ), at: 0)
+        saveBookmarks()
+    }
+
+    /// Nombre del sitio por geocodificación inversa (calle/lugar y ciudad).
+    private static func placeName(for coordinate: CLLocationCoordinate2D) async -> String? {
+        let placemarks = try? await CLGeocoder().reverseGeocodeLocation(
+            CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        )
+        guard let placemark = placemarks?.first else { return nil }
+        var parts: [String] = []
+        for part in [placemark.name, placemark.locality].compactMap({ $0 }) where !parts.contains(part) {
+            parts.append(part)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     @ViewBuilder

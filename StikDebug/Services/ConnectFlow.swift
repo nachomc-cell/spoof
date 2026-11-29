@@ -58,6 +58,8 @@ final class ConnectFlow: ObservableObject {
     @Published private(set) var pendingCoordinate: CLLocationCoordinate2D?
     /// La red actual es solo datos móviles (sin WiFi).
     @Published private(set) var isCellularOnly = false
+    /// Red actual en texto (para Ajustes ▸ Estado).
+    @Published private(set) var networkLabel = "Desconocida"
     /// NWPathMonitor ya ha informado al menos una vez.
     @Published private(set) var networkKnown = false
 
@@ -233,6 +235,8 @@ final class ConnectFlow: ObservableObject {
         hasCellular = cellular
         if !networkKnown { networkKnown = true }
         let cellularOnly = cellular && !wifi
+        let label = wifi ? "WiFi" : (cellular ? "Datos móviles" : "Sin red (modo avión)")
+        if networkLabel != label { networkLabel = label }
         if isCellularOnly != cellularOnly { isCellularOnly = cellularOnly }
 
         switch phase {
