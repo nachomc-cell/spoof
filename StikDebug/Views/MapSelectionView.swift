@@ -548,6 +548,8 @@ struct LocationSimulationView: View {
     @ObservedObject private var health = SimulationHealth.shared
     @ObservedObject private var scheduled = ScheduledDeparture.shared
     @ObservedObject private var routeFavorites = RouteFavoritesStore.shared
+    @ObservedObject private var tripHistory = TripHistoryStore.shared
+    @State private var showHistory = false
     @State private var showScheduleSheet = false
     @State private var coordinate: CLLocationCoordinate2D?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -918,6 +920,14 @@ struct LocationSimulationView: View {
                 }
 
                 Button {
+                    showHistory = true
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .disabled(isRouteRunning)
+                .accessibilityLabel("Historial")
+
+                Button {
                     showRouteSearch = true
                 } label: {
                     Image(systemName: "point.topleft.down.curvedto.point.bottomright.up")
@@ -967,6 +977,14 @@ struct LocationSimulationView: View {
             } onSelectRoute: { favorite in
                 loadRouteFavorite(favorite)
                 showBookmarks = false
+            }
+        }
+        .sheet(isPresented: $showHistory) {
+            TripHistoryView(store: tripHistory) { entry in
+                showHistory = false
+                repeatHistoryEntry(entry)
+            } onFavorite: { entry in
+                favoriteHistoryEntry(entry)
             }
         }
         .sheet(isPresented: $showScheduleSheet) {
@@ -1060,6 +1078,41 @@ struct LocationSimulationView: View {
         routeStartSelection = RouteSearchSelection(title: favorite.start.title, coordinate: favorite.start.coordinate)
         routeEndSelection = RouteSearchSelection(title: favorite.end.title, coordinate: favorite.end.coordinate)
         refreshRoute()
+    }
+
+    // MARK: - Historial
+
+    private func repeatHistoryEntry(_ entry: TripHistoryEntry) {
+        guard !isRouteRunning, !isWaitingDeparture else { return }
+        switch entry.kind {
+        case .point:
+            if hasRouteContext { resetRouteSelection() }
+            applySelection(entry.start.coordinate)
+        case .route:
+            guard let end = entry.end else { return }
+            loadRouteFavorite(RouteFavorite(
+                name: entry.title, start: entry.start, end: end,
+                mode: entry.mode ?? TransportMode.car.rawValue,
+                customKmh: entry.customKmh, customBase: entry.customBase
+            ))
+        }
+    }
+
+    private func favoriteHistoryEntry(_ entry: TripHistoryEntry) {
+        switch entry.kind {
+        case .point:
+            bookmarks.append(LocationBookmark(name: entry.title, latitude: entry.start.latitude, longitude: entry.start.longitude))
+            saveBookmarks()
+        case .route:
+            guard let end = entry.end else { return }
+            let mode = entry.mode ?? TransportMode.car.rawValue
+            if routeFavorites.favorite(start: entry.start.coordinate, end: end.coordinate, mode: mode) == nil {
+                routeFavorites.add(RouteFavorite(
+                    name: entry.title, start: entry.start, end: end, mode: mode,
+                    customKmh: entry.customKmh, customBase: entry.customBase
+                ))
+            }
+        }
     }
 
     // MARK: - Bookmarks
@@ -1329,6 +1382,7 @@ struct LocationSimulationView: View {
             LocationSimulationSession.shared.clearRoute()
             startResendLoop(with: coord)
             if fromFlow { ConnectFlow.shared.connectSucceeded() }
+            if !hasRouteContext { TripHistoryStore.shared.pointSimulated(coord, title: nil) }
         }
     }
 
@@ -1730,6 +1784,18 @@ struct LocationSimulationView: View {
     private func startRoutePlayback(routeID: UUID, plan: MotionPlan) {
         let ip = deviceIP
         let pairing = pairingFilePath
+        if let start = routeStartSelection, let end = routeEndSelection {
+            let isCustom = routeModeRaw == TransportMode.custom.rawValue
+            TripHistoryStore.shared.routeStarted(
+                start: ScheduledEndpoint(title: start.title, latitude: start.coordinate.latitude, longitude: start.coordinate.longitude),
+                end: ScheduledEndpoint(title: end.title, latitude: end.coordinate.latitude, longitude: end.coordinate.longitude),
+                mode: routeModeRaw,
+                customKmh: isCustom ? routeCustomKmh : nil,
+                customBase: isCustom ? routeCustomBaseRaw : nil,
+                distance: plan.distance,
+                plannedDuration: plan.duration
+            )
+        }
         RoutePlayer.shared.start(
             plan: plan,
             send: { coordinate in

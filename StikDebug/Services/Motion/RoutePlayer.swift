@@ -234,6 +234,7 @@ final class RoutePlayer: ObservableObject {
 
     private func finish(reason: EndReason, code: Int32? = nil) {
         stopTimer()
+        TripHistoryStore.shared.routeEnded(finished: reason == .finished)
         var fields: [String: Any] = [
             "reason": reason.rawValue,
             "plan_t": Int(state?.elapsed ?? 0),
