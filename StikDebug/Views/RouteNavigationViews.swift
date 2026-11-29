@@ -132,9 +132,80 @@ struct RoutePlannerCard: View {
 
     @State private var customText = ""
     @FocusState private var customFocused: Bool
+    /// Plegada: solo una línea con lo esencial, para ver el mapa.
+    @State private var collapsed = false
 
     var body: some View {
+        Group {
+            if collapsed {
+                compactBody
+            } else {
+                fullBody
+            }
+        }
+        // Deslizar hacia abajo pliega; hacia arriba (o tocar) despliega.
+        // Los botones siguen funcionando: un toque no es un deslizamiento.
+        .contentShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .gesture(
+            DragGesture(minimumDistance: 20)
+                .onEnded { value in
+                    if value.translation.height > 50 && !collapsed {
+                        customFocused = false
+                        withAnimation(.spring(duration: 0.35)) { collapsed = true }
+                    } else if value.translation.height < -40 && collapsed {
+                        withAnimation(.spring(duration: 0.35)) { collapsed = false }
+                    }
+                }
+        )
+    }
+
+    private var grabber: some View {
+        Capsule()
+            .fill(Color.secondary.opacity(0.5))
+            .frame(width: 40, height: 5)
+    }
+
+    private var compactBody: some View {
+        VStack(spacing: 10) {
+            grabber
+            HStack(spacing: 12) {
+                Image(systemName: mode.systemImage)
+                    .font(.title3)
+                    .frame(width: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let plan, !isLoading {
+                        Text("\(RouteFormat.duration(plan.duration)) · \(RouteFormat.distance(plan.distance))")
+                            .font(.headline)
+                        Text("Llegada \(RouteFormat.clock(Date().addingTimeInterval(plan.duration))) · \(endTitle ?? "")")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(endTitle ?? "Cómo llegar").font(.headline).lineLimit(1)
+                        Text("Calculando ruta…").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.up")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+        .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .onTapGesture {
+            withAnimation(.spring(duration: 0.35)) { collapsed = false }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Toca para ver la ruta completa")
+    }
+
+    private var fullBody: some View {
         VStack(spacing: 12) {
+            grabber.padding(.top, -6)
             header
             modePicker
             endpoints
