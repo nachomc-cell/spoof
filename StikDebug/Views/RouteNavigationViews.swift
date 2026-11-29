@@ -127,6 +127,8 @@ struct RoutePlannerCard: View {
     let onClose: () -> Void
     let onGo: () -> Void
     let onSchedule: () -> Void
+    let isFavorite: Bool
+    let onToggleFavorite: () -> Void
 
     @State private var customText = ""
     @FocusState private var customFocused: Bool
@@ -155,6 +157,16 @@ struct RoutePlannerCard: View {
         ZStack {
             Text("Cómo llegar").font(.title3.weight(.bold))
             HStack {
+                Button(action: onToggleFavorite) {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .font(.headline)
+                        .foregroundStyle(isFavorite ? .yellow : .primary)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonBorderShape(.circle)
+                .spoofGlassButton()
+                .disabled(startTitle == nil || endTitle == nil)
+                .accessibilityLabel(isFavorite ? "Quitar de favoritos" : "Guardar ruta en favoritos")
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")

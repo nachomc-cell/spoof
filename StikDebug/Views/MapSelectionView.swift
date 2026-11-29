@@ -547,6 +547,7 @@ struct LocationSimulationView: View {
     @ObservedObject private var connectFlow = ConnectFlow.shared
     @ObservedObject private var health = SimulationHealth.shared
     @ObservedObject private var scheduled = ScheduledDeparture.shared
+    @ObservedObject private var routeFavorites = RouteFavoritesStore.shared
     @State private var showScheduleSheet = false
     @State private var coordinate: CLLocationCoordinate2D?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -957,12 +958,15 @@ struct LocationSimulationView: View {
             Text("Escribe un nombre para este lugar.")
         }
         .sheet(isPresented: $showBookmarks) {
-            BookmarksView(bookmarks: $bookmarks) { bookmark in
+            BookmarksView(bookmarks: $bookmarks, routes: routeFavorites) { bookmark in
                 applySelection(bookmark.coordinate)
                 showBookmarks = false
             } onDelete: { offsets in
                 bookmarks.remove(atOffsets: offsets)
                 saveBookmarks()
+            } onSelectRoute: { favorite in
+                loadRouteFavorite(favorite)
+                showBookmarks = false
             }
         }
         .sheet(isPresented: $showScheduleSheet) {
@@ -1022,6 +1026,40 @@ struct LocationSimulationView: View {
             routeSpeedPrefetchTask = nil
             endBackgroundTask()
         }
+    }
+
+    // MARK: - Rutas favoritas
+
+    private var currentRouteFavorite: RouteFavorite? {
+        guard let start = routeStartSelection?.coordinate, let end = routeEndSelection?.coordinate else { return nil }
+        return routeFavorites.favorite(start: start, end: end, mode: routeModeRaw)
+    }
+
+    private func toggleRouteFavorite() {
+        if let existing = currentRouteFavorite {
+            routeFavorites.remove(id: existing.id)
+            return
+        }
+        guard let start = routeStartSelection, let end = routeEndSelection else { return }
+        let isCustom = routeModeRaw == TransportMode.custom.rawValue
+        routeFavorites.add(RouteFavorite(
+            name: "\(start.title) → \(end.title)",
+            start: ScheduledEndpoint(title: start.title, latitude: start.coordinate.latitude, longitude: start.coordinate.longitude),
+            end: ScheduledEndpoint(title: end.title, latitude: end.coordinate.latitude, longitude: end.coordinate.longitude),
+            mode: routeModeRaw,
+            customKmh: isCustom ? routeCustomKmh : nil,
+            customBase: isCustom ? routeCustomBaseRaw : nil
+        ))
+    }
+
+    private func loadRouteFavorite(_ favorite: RouteFavorite) {
+        guard !isRouteRunning, !isWaitingDeparture else { return }
+        if let kmh = favorite.customKmh { routeCustomKmh = kmh }
+        if let base = favorite.customBase { routeCustomBaseRaw = base }
+        routeModeRaw = favorite.mode
+        routeStartSelection = RouteSearchSelection(title: favorite.start.title, coordinate: favorite.start.coordinate)
+        routeEndSelection = RouteSearchSelection(title: favorite.end.title, coordinate: favorite.end.coordinate)
+        refreshRoute()
     }
 
     // MARK: - Bookmarks
@@ -1255,7 +1293,9 @@ struct LocationSimulationView: View {
                     if scheduled.trip != nil { ScheduledDeparture.shared.departed() }
                     simulateRoute()
                 },
-                onSchedule: { showScheduleSheet = true }
+                onSchedule: { showScheduleSheet = true },
+                isFavorite: currentRouteFavorite != nil,
+                onToggleFavorite: toggleRouteFavorite
             )
         }
     }
@@ -1977,44 +2017,80 @@ private struct RouteSearchSheet: View {
 
 struct BookmarksView: View {
     @Binding var bookmarks: [LocationBookmark]
+    @ObservedObject var routes: RouteFavoritesStore
     let onSelect: (LocationBookmark) -> Void
     let onDelete: (IndexSet) -> Void
+    let onSelectRoute: (RouteFavorite) -> Void
 
     var body: some View {
         NavigationStack {
             Group {
-                if bookmarks.isEmpty {
+                if bookmarks.isEmpty && routes.favorites.isEmpty {
                     ContentUnavailableView(
                         "Sin favoritos",
-                        systemImage: "bookmark.slash",
-                        description: Text("Pon un punto en el mapa y toca el icono de favorito para guardarlo.")
+                        systemImage: "star.slash",
+                        description: Text("Guarda un punto con el icono de marcador o una ruta con la estrella de «Cómo llegar».")
                     )
                 } else {
                     List {
-                        ForEach(bookmarks) { bookmark in
-                            Button {
-                                onSelect(bookmark)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(bookmark.name)
-                                        .foregroundStyle(.primary)
-                                    Text(String(format: "%.6f, %.6f", bookmark.latitude, bookmark.longitude))
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
+                        if !bookmarks.isEmpty {
+                            Section("Lugares") {
+                                ForEach(bookmarks) { bookmark in
+                                    Button {
+                                        onSelect(bookmark)
+                                    } label: {
+                                        Label {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(bookmark.name).foregroundStyle(.primary)
+                                                Text(String(format: "%.6f, %.6f", bookmark.latitude, bookmark.longitude))
+                                                    .font(.caption.monospaced())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        } icon: {
+                                            Image(systemName: "mappin.circle.fill").foregroundStyle(.red)
+                                        }
+                                    }
                                 }
+                                .onDelete(perform: onDelete)
                             }
                         }
-                        .onDelete(perform: onDelete)
+                        if !routes.favorites.isEmpty {
+                            Section("Rutas") {
+                                ForEach(routes.favorites) { favorite in
+                                    Button {
+                                        onSelectRoute(favorite)
+                                    } label: {
+                                        Label {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(favorite.name).foregroundStyle(.primary).lineLimit(2)
+                                                Text(Self.routeDetail(favorite))
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        } icon: {
+                                            Image(systemName: favorite.transportMode.systemImage).foregroundStyle(.blue)
+                                        }
+                                    }
+                                }
+                                .onDelete { routes.remove(atOffsets: $0) }
+                            }
+                        }
                     }
                 }
             }
             .navigationTitle("Favoritos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !bookmarks.isEmpty {
+                if !bookmarks.isEmpty || !routes.favorites.isEmpty {
                     EditButton()
                 }
             }
         }
+    }
+
+    private static func routeDetail(_ favorite: RouteFavorite) -> String {
+        var text = favorite.transportMode.title
+        if let kmh = favorite.customKmh { text += " · \(Int(kmh)) km/h" }
+        return text
     }
 }
