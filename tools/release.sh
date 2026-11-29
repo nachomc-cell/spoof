@@ -43,11 +43,13 @@ REPO="$(git -C "$DIST" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s
 [[ -z "$(git -C "$ROOT" status --porcelain)" ]] || die "~/spoof tiene cambios sin commit. Haz commit antes de publicar."
 [[ -z "$(git -C "$DIST" status --porcelain)" ]] || die "spoof-dist tiene cambios sin commit."
 
+# La app y sus extensiones llevan la misma versión: todas deben coincidir.
 read_setting() {
-  local key="$1" count
-  count="$(grep -c "\"$key\": \"" "$PROJ" || true)"
-  [[ "$count" == "1" ]] || die "$key aparece $count veces en project.xcproj (se esperaba 1)."
-  grep -oE "\"$key\": \"[^\"]+\"" "$PROJ" | cut -d'"' -f4
+  local key="$1" values
+  values="$(grep -oE "\"$key\": \"[^\"]+\"" "$PROJ" | cut -d'"' -f4 | sort -u)"
+  [[ -n "$values" ]] || die "$key no aparece en project.xcproj."
+  [[ "$(wc -l <<< "$values" | tr -d ' ')" == "1" ]] || die "$key tiene valores distintos en project.xcproj: $(tr '\n' ' ' <<< "$values")"
+  echo "$values"
 }
 
 CUR_VER="$(read_setting MARKETING_VERSION)"
