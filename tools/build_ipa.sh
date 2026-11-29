@@ -55,6 +55,28 @@ BUILD_NUM="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$INFO")"
 
 mkdir -p "$BUILD_DIR/Payload"
 cp -R "$APP_PATH" "$BUILD_DIR/Payload/"
+
+# Firma ad hoc solo para incrustar los entitlements (App Group). SideStore
+# vuelve a firmar con tu cuenta, pero lee de aquí qué capacidades pedir:
+# sin entitlements no crearía el App Group que comparten app y widgets.
+PAYLOAD_APP="$BUILD_DIR/Payload/$(basename "$APP_PATH")"
+if [[ -d "$PAYLOAD_APP/Frameworks" ]]; then
+  find "$PAYLOAD_APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+    while IFS= read -r -d '' fw; do codesign -f -s - "$fw" >/dev/null 2>&1; done
+fi
+for appex in "$PAYLOAD_APP"/PlugIns/*.appex; do
+  [[ -d "$appex" ]] || continue
+  case "$(basename "$appex")" in
+    SpoofWidgetExtension.appex) ENTS="$ROOT/SpoofWidget/SpoofWidget.entitlements" ;;
+    *) ENTS="" ;;
+  esac
+  if [[ -n "$ENTS" ]]; then
+    codesign -f -s - --entitlements "$ENTS" "$appex" >/dev/null
+  else
+    codesign -f -s - "$appex" >/dev/null
+  fi
+done
+codesign -f -s - --entitlements "$ROOT/StikDebug/Spoof.entitlements" "$PAYLOAD_APP" >/dev/null
 IPA="$BUILD_DIR/$APP_NAME.ipa"
 rm -f "$IPA"
 (cd "$BUILD_DIR" && /usr/bin/zip -qry "$IPA" Payload)

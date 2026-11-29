@@ -15,11 +15,6 @@ import Foundation
 import UIKit
 import UserNotifications
 
-extension Notification.Name {
-    /// Alguien (p. ej. el widget) pide detener la simulación; la
-    /// atiende MapSelectionView, que es quien la controla.
-    static let stopSimulationRequested = Notification.Name("StopSimulationRequested")
-}
 
 final class NotificationManager: NSObject, ObservableObject {
     static let shared = NotificationManager()

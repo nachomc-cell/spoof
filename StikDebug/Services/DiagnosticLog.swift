@@ -50,6 +50,7 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
     let code = simulate_location_raw(deviceIP, latitude, longitude, pairingFile)
     if code == 0 { DiagnosticLog.shared.markOkSend() }
     SimulationHealth.shared.record(code: code)
+    WidgetStateWriter.shared.noteSend(code: code)
     DiagnosticLog.shared.log("send", [
         "lat": latitude,
         "lon": longitude,

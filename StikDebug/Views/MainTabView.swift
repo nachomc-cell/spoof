@@ -156,6 +156,9 @@ struct MainTabView: View {
             ConnectFlow.shared.handleCallback(url)
         case "vpn":
             VPNWatchdog.shared.handleCallback(url)
+        case SpoofWidgetLink.host:
+            selection = AppFeature.location.id
+            AppActionCenter.shared.handle(url)
         default:
             break
         }

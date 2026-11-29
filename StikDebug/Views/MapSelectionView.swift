@@ -915,9 +915,19 @@ struct LocationSimulationView: View {
             locationConnectionNotice = notification.object as? String
         }
         .onReceive(NotificationCenter.default.publisher(for: .stopSimulationRequested).receive(on: DispatchQueue.main)) { _ in
-            // Petición de detener desde fuera de la vista (widget).
+            // Botón Detener del widget (StopSimulationIntent).
+            DiagnosticLog.shared.log("widget", ["step": "stop_intent"])
             guard simulationSession.isActive || routePlayer.isActive else { return }
             clear()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .togglePauseRequested).receive(on: DispatchQueue.main)) { _ in
+            // Botón Pausar/Reanudar del widget (PauseSimulationIntent).
+            DiagnosticLog.shared.log("widget", ["step": "pause_intent"])
+            guard routePlayer.isActive else { return }
+            routePlayer.isPaused ? routePlayer.resume() : routePlayer.pause()
+        }
+        .onReceive(AppActionCenter.shared.$pending.compactMap { $0 }.receive(on: DispatchQueue.main)) { _ in
+            handleAppAction()
         }
         .onReceive(NotificationCenter.default.publisher(for: .connectFlowReady).receive(on: DispatchQueue.main)) { _ in
             runPendingFlowSimulation()
@@ -1644,6 +1654,41 @@ struct LocationSimulationView: View {
         RoutePlayer.shared.stop()
         if resetMarker {
             routePlaybackCoordinate = nil
+        }
+    }
+
+    /// Acción de un enlace del widget o de un intent.
+    private func handleAppAction() {
+        guard let action = AppActionCenter.shared.take() else { return }
+        switch action {
+        case .showMap:
+            break
+        case .favorites:
+            showBookmarks = true
+        case .newRoute:
+            if !isRouteRunning && !isWaitingDeparture { showRouteSearch = true }
+        case .lastLocation:
+            guard let last = TripHistoryStore.shared.entries.first(where: { $0.kind == .point }) else {
+                alertTitle = "Sin ubicaciones recientes"
+                alertMessage = "Aún no has simulado ningún punto."
+                showAlert = true
+                return
+            }
+            simulateFromWidget(last.start.coordinate)
+        case .point(let coordinate):
+            simulateFromWidget(coordinate)
+        }
+    }
+
+    /// Simula un punto elegido en el widget (lo ha pedido el usuario al tocarlo).
+    private func simulateFromWidget(_ coordinate: CLLocationCoordinate2D) {
+        guard !isRouteRunning, !isWaitingDeparture else { return }
+        applySelection(coordinate)
+        Task { @MainActor in
+            // La vista puede estar recién creada (arranque desde el widget).
+            var waited = 0.0
+            while isBusy && waited < 5 { try? await Task.sleep(for: .milliseconds(200)); waited += 0.2 }
+            simulate()
         }
     }
 

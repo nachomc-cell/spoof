@@ -17,6 +17,9 @@ enum AppBootstrapper {
         SigningReminder.setUp()
         // Reactiva LocalDevVPN con el Atajo "VPNOn" si se desactiva.
         VPNWatchdog.shared.start()
+        // Estado compartido con los widgets (App Group).
+        WidgetStateWriter.shared.start()
+        _ = AppActionCenter.shared
         registerDefaultSettings()
         ensureKeepAliveSelection()
         applyDocumentPickerCopyWorkaround()

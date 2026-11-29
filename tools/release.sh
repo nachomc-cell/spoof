@@ -84,7 +84,9 @@ fi
 
 BUILT_IPA="$(ls -t "$ROOT"/build/*.ipa | head -1)"
 INFO_TMP="$(mktemp)"
-unzip -p "$BUILT_IPA" 'Payload/*.app/Info.plist' > "$INFO_TMP"
+# Solo el Info.plist de la app (en unzip, * también casaría con los de PlugIns/).
+MAIN_INFO="$(unzip -Z1 "$BUILT_IPA" | grep -E '^Payload/[^/]+\.app/Info\.plist$' | head -1)"
+unzip -p "$BUILT_IPA" "$MAIN_INFO" > "$INFO_TMP"
 IPA_VER="$(plutil -extract CFBundleShortVersionString raw -o - "$INFO_TMP")"
 IPA_BUILD="$(plutil -extract CFBundleVersion raw -o - "$INFO_TMP")"
 IPA_BUNDLE="$(plutil -extract CFBundleIdentifier raw -o - "$INFO_TMP")"
@@ -102,18 +104,26 @@ print(json.dumps(keys, ensure_ascii=False))
 ')"
 rm -f "$INFO_TMP"
 
-# Entitlements del binario (sin firmar no lleva ninguno; si algún día los lleva, se declaran).
+# Entitlements de la app y de sus extensiones (SideStore los compara todos con
+# apps.json; application-identifier y team-identifier los ignora).
 APP_DIR_TMP="$(mktemp -d)"
 unzip -q "$BUILT_IPA" -d "$APP_DIR_TMP"
 APP_BIN="$(find "$APP_DIR_TMP/Payload" -maxdepth 1 -name '*.app' | head -1)"
-ENT_JSON="$( (codesign -d --entitlements :- "$APP_BIN" 2>/dev/null || true) | python3 -I -c '
+ENT_JSON="$( { codesign -d --entitlements :- "$APP_BIN" 2>/dev/null || true; printf '\0'
+  for appex in "$APP_BIN"/PlugIns/*.appex; do
+    [[ -d "$appex" ]] && { codesign -d --entitlements :- "$appex" 2>/dev/null || true; printf '\0'; }
+  done; } | python3 -I -c '
 import json, plistlib, sys
-data = sys.stdin.buffer.read()
-try:
-    ents = sorted(plistlib.loads(data).keys()) if data.strip() else []
-except Exception:
-    ents = []
-print(json.dumps(ents))
+ignored = {"application-identifier", "com.apple.developer.team-identifier"}
+ents = set()
+for chunk in sys.stdin.buffer.read().split(b"\0"):
+    if not chunk.strip():
+        continue
+    try:
+        ents.update(plistlib.loads(chunk).keys())
+    except Exception:
+        pass
+print(json.dumps(sorted(ents - ignored)))
 ')"
 rm -rf "$APP_DIR_TMP"
 
