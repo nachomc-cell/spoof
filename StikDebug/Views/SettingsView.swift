@@ -249,6 +249,11 @@ struct SettingsView: View {
                 }
 
                 Section("Ayuda") {
+                    Button {
+                        UserDefaults.standard.set(false, forKey: OnboardingKeys.hasSeenOnboarding)
+                    } label: {
+                        Label("Ver tutorial otra vez", systemImage: "book.pages")
+                    }
                     Button(action: connectLocalDevVPN) {
                         Label("Conectar LocalDevVPN", systemImage: "network")
                     }

@@ -55,6 +55,7 @@ struct MainTabView: View {
     @State private var detachedFeature: AppFeature?
     @State private var didSetInitialHome = false
     @State private var pendingLocationAction: ExternalLocationAction?
+    @AppStorage(OnboardingKeys.hasSeenOnboarding) private var hasSeenOnboarding = false
 
     var body: some View {
         ZStack {
@@ -99,6 +100,13 @@ struct MainTabView: View {
                 }
             } message: { action in
                 Text(action.message)
+            }
+            // Tutorial: al primer inicio y desde Ajustes ▸ Ver tutorial otra vez.
+            .fullScreenCover(isPresented: Binding(
+                get: { !hasSeenOnboarding },
+                set: { if !$0 { hasSeenOnboarding = true } }
+            )) {
+                OnboardingView()
             }
             .sheet(item: $detachedFeature) { feature in
                 NavigationStack {
