@@ -34,9 +34,34 @@ struct OnboardingView: View {
                 DoNotClosePage().tag(5)
                 TipsPage { finish() }.tag(6)
             }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
-            .animation(.easeInOut(duration: 0.35), value: page)
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            // Barra inferior propia (puntos + Siguiente): el contenido de cada
+            // página termina encima y nada queda tapado por los puntos.
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 14) {
+                    HStack(spacing: 8) {
+                        ForEach(0..<pageCount, id: \.self) { index in
+                            Circle()
+                                .fill(index == page ? Color.white : Color.white.opacity(0.3))
+                                .frame(width: 7, height: 7)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.2), value: page)
+                    if page > 0 && page < pageCount - 1 {
+                        Button(action: next) {
+                            Text("Siguiente").font(.headline)
+                                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .padding(.horizontal, 28)
+                    }
+                }
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity)
+                .background(.black.opacity(0.6))
+            }
 
             if page < pageCount - 1 {
                 Button("Saltar") { finish() }
@@ -48,12 +73,12 @@ struct OnboardingView: View {
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showShortcutSetup) {
-            AirplaneShortcutSetupSheet()
+            RequiredShortcutsSheet()
         }
     }
 
     private func next() {
-        withAnimation { page = min(page + 1, pageCount - 1) }
+        withAnimation(.easeInOut(duration: 0.35)) { page = min(page + 1, pageCount - 1) }
     }
 
     private func finish() {
@@ -85,7 +110,7 @@ private struct OnboardingPage<Icon: View, Content: View>: View {
                 content()
                     .opacity(appeared ? 1 : 0)
                     .offset(y: appeared ? 0 : 18)
-                Spacer(minLength: 70)
+                Spacer(minLength: 24)
             }
             .padding(.horizontal, 28)
             .frame(maxWidth: 560)
@@ -191,7 +216,7 @@ private struct RequirementsPage: View {
                 )
             }
             Button(action: onConfigureShortcut) {
-                Label("Configurar el Atajo de modo avión", systemImage: "airplane")
+                Label("Configurar atajos necesarios", systemImage: "square.2.layers.3d")
                     .font(.subheadline.weight(.semibold))
             }
             .buttonStyle(.bordered)
@@ -217,40 +242,62 @@ private struct Requirement: View {
     }
 }
 
-/// Configuración del Atajo de modo avión (mismas claves que Ajustes).
-private struct AirplaneShortcutSetupSheet: View {
+/// Atajos que usa Spoof, con enlace para añadirlos desde iCloud.
+struct RequiredShortcut: Identifiable {
+    let name: String
+    let detail: String
+    let url: URL
+    var id: String { name }
+
+    static let all: [RequiredShortcut] = [
+        RequiredShortcut(name: "ModoAvionOn", detail: "Activa el modo avión para abrir la conexión con datos móviles.",
+                         url: URL(string: "https://www.icloud.com/shortcuts/337ff07a7bf3494fa759bdb925b14b4a")!),
+        RequiredShortcut(name: "ModoAvionOff", detail: "Desactiva el modo avión cuando ya está conectado.",
+                         url: URL(string: "https://www.icloud.com/shortcuts/4ce7d078cafc4f3ea5dd3b07f81edbde")!),
+        RequiredShortcut(name: "TurnOnData", detail: "Activa los datos móviles.",
+                         url: URL(string: "https://www.icloud.com/shortcuts/2b676dc4461648d394c091e6ba06f0b6")!),
+        RequiredShortcut(name: "TurnOffData", detail: "Desactiva los datos móviles.",
+                         url: URL(string: "https://www.icloud.com/shortcuts/f6b88fc6c4364b8cb20eacf5388f36a4")!),
+        RequiredShortcut(name: "VPNOn", detail: "Conecta LocalDevVPN si está desactivada.",
+                         url: URL(string: "https://www.icloud.com/shortcuts/807004ef6e09467faed81a2ff3a7838c")!)
+    ]
+}
+
+/// "Configurar atajos necesarios": enlaces de los atajos y activación del
+/// modo avión automático (mismas claves que Ajustes).
+struct RequiredShortcutsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @AppStorage(ConnectFlow.Keys.useShortcuts) private var useShortcuts = false
-    @AppStorage(ConnectFlow.Keys.onShortcutName) private var onName = ""
-    @AppStorage(ConnectFlow.Keys.offShortcutName) private var offName = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Usar Atajos", isOn: $useShortcuts)
-                    if useShortcuts {
-                        LabeledContent("Activar") {
-                            TextField(ConnectFlow.defaultOnShortcutName, text: $onName)
-                                .multilineTextAlignment(.trailing)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        }
-                        LabeledContent("Desactivar") {
-                            TextField(ConnectFlow.defaultOffShortcutName, text: $offName)
-                                .multilineTextAlignment(.trailing)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    ForEach(RequiredShortcut.all) { shortcut in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(shortcut.name).font(.headline)
+                                Text(shortcut.detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Añadir") { openURL(shortcut.url) }
+                                .buttonStyle(.bordered)
+                                .font(.subheadline.weight(.semibold))
                         }
                     }
+                } header: {
+                    Text("Atajos")
                 } footer: {
-                    Text("En la app Atajos crea dos atajos con la acción «Definir modo avión»: uno que lo active («\(ConnectFlow.defaultOnShortcutName)») y otro que lo desactive («\(ConnectFlow.defaultOffShortcutName)»). Si usas otros nombres, escríbelos aquí. Puedes cambiarlo después en Ajustes ▸ Modo avión automático.")
+                    Text("Cada enlace abre el atajo en Atajos; toca «Añadir atajo» y no le cambies el nombre: Spoof los ejecuta por su nombre.")
                 }
                 Section {
-                    Button("Abrir Atajos") {
-                        if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
-                    }
+                    Toggle("Modo avión automático", isOn: $useShortcuts)
+                } footer: {
+                    Text("Con solo datos móviles, Spoof ejecuta ModoAvionOn y ModoAvionOff por ti. Puedes cambiarlo en Ajustes ▸ Modo avión automático.")
                 }
             }
-            .navigationTitle("Atajo de modo avión")
+            .navigationTitle("Atajos necesarios")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -318,7 +365,7 @@ private struct DoNotClosePage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
-                Spacer(minLength: 60)
+                Spacer(minLength: 16)
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 76, weight: .bold))
                     .foregroundStyle(.black, .yellow)
@@ -347,7 +394,7 @@ private struct DoNotClosePage: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                Spacer(minLength: 60)
+                Spacer(minLength: 16)
             }
             .padding(24)
             .background(
@@ -361,7 +408,7 @@ private struct DoNotClosePage: View {
             )
             .padding(.horizontal, 16)
             .padding(.top, 50)
-            .padding(.bottom, 40)
+            .padding(.bottom, 12)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }

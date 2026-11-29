@@ -15,6 +15,7 @@ private enum SettingsLinks {
 struct SettingsView: View {
     @StateObject private var onDevicePairing = OnDevicePairingService.shared
     @ObservedObject private var notifications = NotificationManager.shared
+    @State private var showRequiredShortcuts = false
     @AppStorage(ConnectFlow.Keys.useShortcuts) private var useAirplaneShortcuts = false
     @AppStorage(VPNWatchdog.Keys.enabled) private var vpnWatchdogEnabled = true
     @AppStorage(VPNWatchdog.Keys.shortcutName) private var vpnShortcutName = ""
@@ -254,6 +255,11 @@ struct SettingsView: View {
                     } label: {
                         Label("Ver tutorial otra vez", systemImage: "book.pages")
                     }
+                    Button {
+                        showRequiredShortcuts = true
+                    } label: {
+                        Label("Configurar atajos necesarios", systemImage: "square.2.layers.3d")
+                    }
                     Button(action: connectLocalDevVPN) {
                         Label("Conectar LocalDevVPN", systemImage: "network")
                     }
@@ -269,6 +275,9 @@ struct SettingsView: View {
             .navigationTitle("Ajustes")
             .background(KeyboardTapDismissal())
             .scrollDismissesKeyboard(.interactively)
+        }
+        .sheet(isPresented: $showRequiredShortcuts) {
+            RequiredShortcutsSheet()
         }
         .onAppear {
             notifications.refreshAuthorization()
