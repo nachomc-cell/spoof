@@ -31,6 +31,8 @@ final class RoutePlayer: ObservableObject {
     @Published private(set) var state: MotionState?
     @Published private(set) var multiplier: Double = 1
     @Published private(set) var plan: MotionPlan?
+    /// Los envíos están fallando: el reloj sigue y se reintenta en cada tick.
+    @Published private(set) var isReconnecting = false
 
     private var timer: Timer?
     /// Tiempo de plan acumulado antes del tramo actual (pausas o cambios de multiplicador).
@@ -195,11 +197,19 @@ final class RoutePlayer: ObservableObject {
                 guard let self, self.isActive else { return }
                 self.sendInFlight = false
                 guard code == 0 else {
-                    let callback = self.onFailure
-                    let last = self.lastSentCoordinate
-                    self.finish(reason: .failed, code: code)
-                    callback?(code, last)
+                    // Sin límite: no se para. El reloj sigue y, al reconectar,
+                    // la posición salta a donde debería estar.
+                    if !self.isReconnecting && code != SimulationHealth.throttledCode {
+                        self.isReconnecting = true
+                        DiagnosticLog.shared.log("route_reconnecting", [
+                            "code": Int(code), "s": Int(self.state?.distance ?? 0)
+                        ])
+                    }
                     return
+                }
+                if self.isReconnecting {
+                    self.isReconnecting = false
+                    DiagnosticLog.shared.log("route_reconnected", ["s": Int(next.distance)])
                 }
                 self.lastSentCoordinate = next.coordinate
                 self.state = next
@@ -233,6 +243,7 @@ final class RoutePlayer: ObservableObject {
         DiagnosticLog.shared.log("route_end", fields)
         isActive = false
         isPaused = false
+        isReconnecting = false
         sendInFlight = false
         send = nil
         onFinish = nil

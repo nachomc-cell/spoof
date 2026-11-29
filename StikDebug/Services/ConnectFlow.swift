@@ -70,6 +70,9 @@ final class ConnectFlow: ObservableObject {
     private var connectWork: DispatchWorkItem?
     /// true si el modo avión lo ha activado el Atajo (para poder revertirlo).
     private var airplaneSetByShortcut = false
+    /// Reparación de una simulación en marcha: no hay punto pendiente; los
+    /// envíos ya reintentan solos y SimulationHealth avisa del éxito.
+    @Published private(set) var isRepair = false
 
     var isActive: Bool { phase != .idle }
 
@@ -126,6 +129,42 @@ final class ConnectFlow: ObservableObject {
         pathChanged(wifi: hasWiFi, cellular: hasCellular)
     }
 
+    /// La simulación en marcha ha perdido la conexión con solo datos móviles:
+    /// modo avión (Atajo o a mano) para que los reintentos vuelvan a conectar.
+    func beginRepair() {
+        guard phase == .idle else { return }
+        cancelTimers()
+        pendingCoordinate = nil
+        isRepair = true
+        airplaneSetByShortcut = false
+        setPhase(.waitingAirplaneOn)
+        DiagnosticLog.shared.log("flow", ["step": "repair_begin", "mode": useShortcuts ? "shortcut" : "manual"])
+        if useShortcuts {
+            airplaneSetByShortcut = true
+            runShortcut(onShortcutName, callbackPath: "airplane-on")
+        }
+        scheduleTimeout(seconds: useShortcuts ? 30 : 90) { [weak self] in
+            self?.fail("No se detectó el modo avión. Vuelve a intentarlo.")
+        }
+        pathChanged(wifi: hasWiFi, cellular: hasCellular)
+    }
+
+    /// SimulationHealth: un envío ha vuelto a funcionar.
+    func repairSucceeded() {
+        DispatchQueue.main.async {
+            guard self.isRepair else { return }
+            switch self.phase {
+            case .connecting:
+                self.connectSucceeded()
+            case .waitingAirplaneOn:
+                // Se recuperó sin modo avión.
+                self.finish("Conexión recuperada.")
+            default:
+                break
+            }
+        }
+    }
+
     /// MapSelectionView avisa del resultado de la conexión.
     func connectSucceeded() {
         guard phase == .connecting else { return }
@@ -155,6 +194,7 @@ final class ConnectFlow: ObservableObject {
         let mustRestore = useShortcuts && airplaneSetByShortcut && !hasCellular && !hasWiFi
         cancelTimers()
         pendingCoordinate = nil
+        isRepair = false
         setPhase(.idle)
         if mustRestore {
             runShortcut(offShortcutName, callbackPath: "airplane-off")
@@ -162,6 +202,7 @@ final class ConnectFlow: ObservableObject {
     }
 
     func dismiss() {
+        isRepair = false
         cancelTimers()
         pendingCoordinate = nil
         setPhase(.idle)
@@ -202,11 +243,16 @@ final class ConnectFlow: ObservableObject {
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.phase == .waitingAirplaneOn, !self.hasCellular else { return }
                 self.setPhase(.connecting)
-                DiagnosticLog.shared.log("flow", ["step": "connecting", "wifi": self.hasWiFi])
+                DiagnosticLog.shared.log("flow", ["step": "connecting", "wifi": self.hasWiFi, "repair": self.isRepair])
                 self.scheduleTimeout(seconds: 45) { [weak self] in
                     self?.connectFailed(code: -1)
                 }
-                NotificationCenter.default.post(name: .connectFlowReady, object: nil)
+                if self.isRepair {
+                    // Los envíos de la simulación en marcha reintentan solos.
+                    SimulationHealth.shared.retryNow()
+                } else {
+                    NotificationCenter.default.post(name: .connectFlowReady, object: nil)
+                }
             }
             connectWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
@@ -249,6 +295,7 @@ final class ConnectFlow: ObservableObject {
     // MARK: - Utilidades
 
     private func finish(_ message: String) {
+        isRepair = false
         cancelTimers()
         pendingCoordinate = nil
         setPhase(.finished(message))
@@ -256,6 +303,7 @@ final class ConnectFlow: ObservableObject {
     }
 
     private func fail(_ message: String) {
+        isRepair = false
         cancelTimers()
         pendingCoordinate = nil
         DiagnosticLog.shared.log("flow", ["step": "failed", "msg": message])

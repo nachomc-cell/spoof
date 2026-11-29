@@ -42,9 +42,14 @@ import idevice
 /// en IdeviceFFIBridge.swift). Todos los llamadores existentes siguen
 /// usando este nombre, así que cada envío queda registrado.
 func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Double, _ pairingFile: String) -> Int32 {
+    // Reconexión: mientras falla, los reintentos se espacian (2, 4, 8… 10 s).
+    if SimulationHealth.shared.shouldThrottle() {
+        return SimulationHealth.throttledCode
+    }
     let started = Date()
     let code = simulate_location_raw(deviceIP, latitude, longitude, pairingFile)
     if code == 0 { DiagnosticLog.shared.markOkSend() }
+    SimulationHealth.shared.record(code: code)
     DiagnosticLog.shared.log("send", [
         "lat": latitude,
         "lon": longitude,
@@ -59,6 +64,7 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
 func clear_simulated_location() -> Int32 {
     let code = clear_simulated_location_raw()
     DiagnosticLog.shared.resetOkSend()
+    SimulationHealth.shared.reset()
     DiagnosticLog.shared.log("clear", [
         "code": Int(code),
         "result": code == 0 ? "ok" : "clear_failed"
@@ -330,7 +336,12 @@ final class DiagnosticLog: NSObject {
             .removeDuplicates()
             .sink { [weak self] active in
                 self?.log("sim", ["active": active])
-                if !active { self?.resetOkSend() }
+                if active {
+                    SimulationHealth.requestNotificationPermission()
+                } else {
+                    self?.resetOkSend()
+                    SimulationHealth.shared.reset()
+                }
                 if active { self?.startSelfCheck() } else { self?.stopSelfCheck() }
             }
             .store(in: &cancellables)
@@ -449,6 +460,11 @@ final class DiagnosticLog: NSObject {
             fields["accessory"] = source.isProducedByAccessory
         }
         log("selfcheck", fields)
+        // La propia app lee la ubicación REAL con la simulación activa: iOS la
+        // ha cortado sin que fallen los envíos. Se fuerza una sesión nueva.
+        if mismatch, location.sourceInformation?.isSimulatedBySoftware == false {
+            SimulationHealth.shared.reportRealLocationSeen()
+        }
     }
 
     private func isMismatch(_ location: CLLocation) -> Bool {
@@ -470,6 +486,7 @@ final class DiagnosticLog: NSObject {
         case 10: return "dvt_location_service"
         case 11: return "location_set"
         case 12: return "location_clear"
+        case 13: return "throttled"
         default: return "code_\(code)"
         }
     }

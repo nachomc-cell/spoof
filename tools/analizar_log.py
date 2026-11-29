@@ -262,6 +262,13 @@ def summary(events, timeline, threshold):
             out.append("               ticks registrados %d, saltados %d, envío máx. %s ms, velocidad máx. %s km/h" % (
                 len(ticks), skipped, max(send_ms) if send_ms else "—", max(speeds) if speeds else "—"))
 
+    recon = [e for e in events if e["ev"] in ("reconnect", "route_reconnecting", "route_reconnected")]
+    if recon:
+        out.append("RECONEXIÓN   " + " · ".join(
+            "%s %s%s" % (fmt(e["_t"]), e.get("step", e["ev"].replace("route_", "ruta ")),
+                         (" (%ss)" % e["after_s"]) if "after_s" in e else "")
+            for e in recon[:20]))
+
     flows = [e for e in events if e["ev"] == "flow"]
     if flows:
         out.append("FLUJO AVIÓN  " + " → ".join(

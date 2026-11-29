@@ -933,6 +933,12 @@ func simulate_location_raw(_ deviceIP: String, _ latitude: Double, _ longitude: 
     return LocationSimulationStatus.ok
 }
 
+/// Descarta la sesión DVT de simulación (sin enviar "stop"): el siguiente
+/// simulate_location abre una nueva. Llamar en LocationSimulationCommandQueue.
+func reset_location_session_raw() {
+    LocationSimulationState.cleanup()
+}
+
 func clear_simulated_location_raw() -> Int32 {
     guard let locationSimulation = LocationSimulationState.locationSimulation else {
         return LocationSimulationStatus.locationClear

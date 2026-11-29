@@ -545,6 +545,7 @@ struct LocationSimulationView: View {
     }
     @ObservedObject private var simulationSession = LocationSimulationSession.shared
     @ObservedObject private var connectFlow = ConnectFlow.shared
+    @ObservedObject private var health = SimulationHealth.shared
     @State private var coordinate: CLLocationCoordinate2D?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
 
@@ -821,10 +822,12 @@ struct LocationSimulationView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if connectFlow.isActive || locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
+            if connectFlow.isActive || health.state != .healthy || locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
                 Group {
                     if connectFlow.isActive {
                         ConnectFlowBanner(flow: connectFlow)
+                    } else if health.state != .healthy {
+                        SimulationHealthBanner(health: health, flow: connectFlow)
                     } else if connectFlow.isCellularOnly && !simulationSession.isActive && !tunnel.isConnected {
                         Label("Con datos móviles: elige un punto y toca «Simular ubicación». Spoof te pedirá el modo avión solo unos segundos.", systemImage: "antenna.radiowaves.left.and.right")
                             .font(.subheadline)

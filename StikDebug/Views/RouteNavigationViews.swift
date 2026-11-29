@@ -92,6 +92,19 @@ extension View {
     }
 }
 
+/// Cápsula de cristal teñido para el modo seleccionado.
+private struct SelectedModeGlass: ViewModifier {
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        if isSelected {
+            content.spoofGlass(in: Capsule(), tint: Color.accentColor.opacity(0.35), interactive: true)
+        } else {
+            content
+        }
+    }
+}
+
 /// Relleno sutil para secciones dentro de una tarjeta de cristal
 /// (no se anida cristal dentro de cristal).
 private let sectionFill = Color.primary.opacity(0.07)
@@ -163,16 +176,16 @@ struct RoutePlannerCard: View {
                     Image(systemName: item.systemImage)
                         .font(.title3)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(
-                            Capsule().fill(mode == item ? Color.primary.opacity(0.16) : .clear)
-                        )
+                        .contentShape(Capsule())
+                        .modifier(SelectedModeGlass(isSelected: mode == item))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
             }
         }
         .padding(4)
-        .background(sectionFill, in: Capsule())
+        .spoofGlass(in: Capsule(), interactive: true)
+        .animation(.spring(duration: 0.3), value: mode)
     }
 
     private var endpoints: some View {
