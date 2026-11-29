@@ -935,13 +935,6 @@ struct LocationSimulationView: View {
                 }
                 .disabled(isBusy || isRouteRunning)
 
-                Button {
-                    showCoordinateImporter = true
-                } label: {
-                    Image(systemName: "square.and.arrow.down")
-                }
-                .disabled(isBusy || isRouteRunning || isImportingCoordinates)
-                .accessibilityLabel("Importar coordenadas")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 TextField("Buscar lugar…", text: $searchText)
