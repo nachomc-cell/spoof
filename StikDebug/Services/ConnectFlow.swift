@@ -56,6 +56,8 @@ final class ConnectFlow: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var pendingCoordinate: CLLocationCoordinate2D?
+    /// Lo pendiente es iniciar la ruta preparada (botón IR), no un punto.
+    @Published private(set) var pendingIsRoute = false
     /// La red actual es solo datos móviles (sin WiFi).
     @Published private(set) var isCellularOnly = false
     /// Red actual en texto (para Ajustes ▸ Estado).
@@ -108,14 +110,16 @@ final class ConnectFlow: ObservableObject {
 
     // MARK: - Flujo
 
-    func begin(coordinate: CLLocationCoordinate2D) {
+    func begin(coordinate: CLLocationCoordinate2D, forRoute: Bool = false) {
         cancelTimers()
         pendingCoordinate = coordinate
+        pendingIsRoute = forRoute
         airplaneSetByShortcut = false
         setPhase(.waitingAirplaneOn)
         DiagnosticLog.shared.log("flow", [
             "step": "begin",
             "mode": useShortcuts ? "shortcut" : "manual",
+            "route": forRoute,
             "lat": coordinate.latitude,
             "lon": coordinate.longitude
         ])
@@ -137,6 +141,7 @@ final class ConnectFlow: ObservableObject {
         guard phase == .idle else { return }
         cancelTimers()
         pendingCoordinate = nil
+        pendingIsRoute = false
         isRepair = true
         airplaneSetByShortcut = false
         setPhase(.waitingAirplaneOn)
@@ -196,6 +201,7 @@ final class ConnectFlow: ObservableObject {
         let mustRestore = useShortcuts && airplaneSetByShortcut && !hasCellular && !hasWiFi
         cancelTimers()
         pendingCoordinate = nil
+        pendingIsRoute = false
         isRepair = false
         setPhase(.idle)
         if mustRestore {
@@ -207,6 +213,7 @@ final class ConnectFlow: ObservableObject {
         isRepair = false
         cancelTimers()
         pendingCoordinate = nil
+        pendingIsRoute = false
         setPhase(.idle)
     }
 
@@ -302,6 +309,7 @@ final class ConnectFlow: ObservableObject {
         isRepair = false
         cancelTimers()
         pendingCoordinate = nil
+        pendingIsRoute = false
         setPhase(.finished(message))
         scheduleDismiss()
     }
@@ -310,6 +318,7 @@ final class ConnectFlow: ObservableObject {
         isRepair = false
         cancelTimers()
         pendingCoordinate = nil
+        pendingIsRoute = false
         DiagnosticLog.shared.log("flow", ["step": "failed", "msg": message])
         setPhase(.failed(message))
         scheduleDismiss(after: 10)

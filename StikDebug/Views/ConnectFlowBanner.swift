@@ -55,7 +55,8 @@ struct ConnectFlowBanner: View {
         switch flow.phase {
         case .idle: return ""
         case .waitingAirplaneOn:
-            return flow.useShortcuts ? "Activando el modo avión…" : "Activa el modo avión"
+            if flow.useShortcuts { return "Activando el modo avión…" }
+            return flow.pendingIsRoute ? "Activa el modo avión para iniciar la simulación de ruta" : "Activa el modo avión"
         case .connecting: return "Conectando…"
         case .waitingAirplaneOff:
             return flow.useShortcuts ? "Desactivando el modo avión…" : "Ya puedes desactivar el modo avión"
@@ -67,12 +68,16 @@ struct ConnectFlowBanner: View {
     private var detail: String? {
         switch flow.phase {
         case .waitingAirplaneOn where !flow.useShortcuts:
+            if flow.pendingIsRoute {
+                return "Desliza desde la esquina superior derecha y toca el avión. Spoof conectará sola e iniciará la ruta. Deja LocalDevVPN activado."
+            }
             return flow.isRepair
                 ? "Desliza desde la esquina superior derecha y toca el avión. Spoof reconectará sola en cuanto lo detecte. Deja LocalDevVPN activado."
                 : "Desliza desde la esquina superior derecha y toca el avión. Spoof conectará sola y enviará el punto elegido. Deja LocalDevVPN activado."
         case .waitingAirplaneOn:
             return "Se está ejecutando el Atajo «\(flow.onShortcutName)»."
         case .connecting:
+            if flow.pendingIsRoute { return "Abriendo el túnel e iniciando la ruta." }
             return flow.isRepair ? "Reconectando la simulación." : "Abriendo el túnel y enviando el punto elegido."
         case .waitingAirplaneOff where !flow.useShortcuts:
             return "La simulación ya está activa y seguirá con datos móviles."

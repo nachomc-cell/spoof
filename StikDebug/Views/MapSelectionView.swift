@@ -1468,6 +1468,7 @@ struct LocationSimulationView: View {
     /// monta la DDI si hace falta, p. ej. tras reiniciar) y se envía el punto.
     private func runPendingFlowSimulation() {
         guard let coord = ConnectFlow.shared.pendingCoordinate else { return }
+        let isRoute = ConnectFlow.shared.pendingIsRoute
         Task { @MainActor in
             if !tunnel.isConnected && !tunnel.isStarting {
                 startTunnelInBackground(showErrorUI: false)
@@ -1486,16 +1487,35 @@ struct LocationSimulationView: View {
                 "ddi": MountingProgress.shared.coolisMounted,
                 "waited_s": waited + ddiWait
             ])
-            performSimulate(coord, fromFlow: true)
+            if isRoute {
+                performRouteSimulation(fromFlow: true)
+            } else {
+                performSimulate(coord, fromFlow: true)
+            }
         }
     }
 
     private func simulateRoute() {
         guard pairingExists,
-              let routePlan,
-              let motionPlan = routeMotionPlan,
-              let firstCoordinate = motionPlan.profile.points.first,
+              routePlan != nil,
+              let firstCoordinate = routeMotionPlan?.profile.points.first,
               !isBusy else {
+            return
+        }
+        // Igual que el punto fijo: con solo datos móviles el túnel no se puede
+        // abrir, así que primero el modo avión (Atajo o a mano) y luego la ruta.
+        if !simulationSession.isActive, ConnectFlow.shared.shouldUseAirplaneFlow() {
+            ConnectFlow.shared.begin(coordinate: firstCoordinate, forRoute: true)
+            return
+        }
+        performRouteSimulation()
+    }
+
+    private func performRouteSimulation(fromFlow: Bool = false) {
+        guard let routePlan,
+              let motionPlan = routeMotionPlan,
+              let firstCoordinate = motionPlan.profile.points.first else {
+            if fromFlow { ConnectFlow.shared.connectFailed(code: -1) }
             return
         }
         stopResendLoop()
@@ -1505,7 +1525,25 @@ struct LocationSimulationView: View {
             errorMessage: { code in
                 "No se pudo iniciar la simulación de ruta (error \(code)). Comprueba que el dispositivo está conectado y la DDI montada."
             },
-            operation: { locationUpdateCode(for: firstCoordinate) }
+            operation: { locationUpdateCode(for: firstCoordinate) },
+            interceptFailure: { code in
+                if fromFlow {
+                    ConnectFlow.shared.connectFailed(code: code)
+                    return false
+                }
+                // Error 3: túnel sin conectar. En vez del error genérico, lo
+                // mismo que el punto fijo: Atajo de modo avión o aviso claro.
+                guard code == 3 else { return false }
+                DiagnosticLog.shared.log("flow", ["step": "route_tunnel_down", "shortcuts": ConnectFlow.shared.useShortcuts])
+                if ConnectFlow.shared.useShortcuts || ConnectFlow.shared.isCellularOnly {
+                    ConnectFlow.shared.begin(coordinate: firstCoordinate, forRoute: true)
+                } else {
+                    alertTitle = "Modo avión necesario"
+                    alertMessage = "Activa el modo avión para iniciar la simulación de ruta."
+                    showAlert = true
+                }
+                return true
+            }
         ) {
             beginBackgroundTask()
             let routeID = LocationSimulationSession.shared.startRoute(
@@ -1515,6 +1553,7 @@ struct LocationSimulationView: View {
             simulatedCoordinate = nil
             routePlaybackCoordinate = firstCoordinate
             startRoutePlayback(routeID: routeID, plan: motionPlan)
+            if fromFlow { ConnectFlow.shared.connectSucceeded() }
         }
     }
 
@@ -1523,6 +1562,7 @@ struct LocationSimulationView: View {
         errorMessage: @escaping (Int32) -> String,
         operation: @escaping () -> Int32,
         onFailure: ((Int32) -> Void)? = nil,
+        interceptFailure: ((Int32) -> Bool)? = nil,
         onSuccess: @escaping () -> Void
     ) {
         isBusy = true
@@ -1533,6 +1573,9 @@ struct LocationSimulationView: View {
                 if code == 0 {
                     connectionErrorMessage = nil
                     onSuccess()
+                } else if interceptFailure?(code) == true {
+                    // Ya gestionado (p. ej. modo avión): sin alerta genérica.
+                    locationConnectionNotice = nil
                 } else {
                     alertTitle = errorTitle
                     alertMessage = errorMessage(code)
