@@ -785,6 +785,11 @@ struct LocationSimulationView: View {
                         Marker("Punto", coordinate: coordinate)
                             .tint(.red)
                     }
+                    // Tu ubicación (real, o la simulada si hay simulación).
+                    // Sin esto el punto azul desaparecía al mover el mapa.
+                    if !routePlayer.isActive {
+                        UserAnnotation()
+                    }
                 }
                 .mapStyle(.standard(elevation: .realistic))
                 .onTapGesture { point in
@@ -817,6 +822,24 @@ struct LocationSimulationView: View {
                 Spacer()
 
                 VStack(spacing: 12) {
+                    if !routePlayer.isActive && !isWaitingDeparture {
+                        HStack {
+                            Spacer()
+                            Button {
+                                withAnimation {
+                                    position = .userLocation(fallback: .automatic)
+                                }
+                            } label: {
+                                Image(systemName: "location.fill")
+                                    .font(.title3)
+                                    .frame(width: 40, height: 40)
+                            }
+                            .buttonBorderShape(.circle)
+                            .spoofGlassButton()
+                            .accessibilityLabel("Ir a mi ubicación")
+                        }
+                    }
+
                     if isImportingCoordinates {
                         ProgressView("Importando coordenadas…")
                             .font(.footnote)
@@ -1283,7 +1306,8 @@ struct LocationSimulationView: View {
                 canStop: pairingExists && !isBusy && hasActiveSimulation,
                 onToggleFavorite: togglePlaceFavorite,
                 onStop: clear,
-                onSimulate: simulate
+                onSimulate: simulate,
+                onClose: { coordinate = nil }
             )
             .task(id: CoordinateSnapshot(coord)) {
                 pinPlaceName = nil

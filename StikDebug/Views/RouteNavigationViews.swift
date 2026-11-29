@@ -696,10 +696,11 @@ struct PlaceCard: View {
     let onToggleFavorite: () -> Void
     let onStop: () -> Void
     let onSimulate: () -> Void
+    let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 Button(action: onToggleFavorite) {
                     Image(systemName: isFavorite ? "star.fill" : "star")
                         .font(.headline)
@@ -717,6 +718,15 @@ struct PlaceCard: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonBorderShape(.circle)
+                .spoofGlassButton()
+                .accessibilityLabel("Cerrar")
             }
 
             HStack(spacing: 10) {
