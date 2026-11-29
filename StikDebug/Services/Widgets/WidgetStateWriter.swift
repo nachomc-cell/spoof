@@ -40,6 +40,7 @@ final class WidgetStateWriter {
     func start() {
         guard !started else { return }
         started = true
+        LiveActivityManager.shared.endStaleActivities()
         guard AppGroup.containerURL != nil else {
             DiagnosticLog.shared.log("widget", ["step": "no_app_group"])
             return
@@ -224,6 +225,7 @@ final class WidgetStateWriter {
     /// Escribe el JSON y, si toca, recarga los widgets.
     private func commit(reload: Bool, throttleWrite: Bool = false) {
         state.updatedAt = Date()
+        LiveActivityManager.shared.sync(state)
         if throttleWrite && !reload && Date().timeIntervalSince(lastWrite) < Self.writeInterval {
             scheduleDeferredWrite()
             return

@@ -12,6 +12,7 @@ import WidgetKit
 struct SpoofWidgetBundle: WidgetBundle {
     var body: some Widget {
         SpoofStatusWidget()
+        SpoofLiveActivity()
     }
 }
 
