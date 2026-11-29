@@ -397,9 +397,58 @@ struct RouteNavigationCard: View {
     let modeTitle: String
     @Binding var follow: Bool
     let onStop: () -> Void
+    @State private var collapsed = false
 
     var body: some View {
+        Group {
+            if collapsed { compactBody } else { fullBody }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .gesture(
+            DragGesture(minimumDistance: 20)
+                .onEnded { value in
+                    if value.translation.height > 50 && !collapsed {
+                        withAnimation(.spring(duration: 0.35)) { collapsed = true }
+                    } else if value.translation.height < -40 && collapsed {
+                        withAnimation(.spring(duration: 0.35)) { collapsed = false }
+                    }
+                }
+        )
+    }
+
+    private var compactBody: some View {
+        VStack(spacing: 10) {
+            Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 40, height: 5)
+            HStack(spacing: 12) {
+                Image(systemName: player.isPaused ? "pause.circle.fill" : "speedometer")
+                    .font(.title3)
+                    .foregroundStyle(player.isPaused ? .orange : .primary)
+                    .frame(width: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Llegada \(RouteFormat.clock(Date().addingTimeInterval(player.remainingTime))) · \(minutesValue) \(minutesLabel) · \(RouteFormat.kilometers(player.remainingDistance)) km")
+                        .font(.headline)
+                        .monospacedDigit()
+                    Text("\(Int(((player.state?.speed ?? 0) * 3.6).rounded())) km/h · \(modeTitle)\(player.isPaused ? " · en pausa" : "")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.up").font(.headline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+        .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .onTapGesture { withAnimation(.spring(duration: 0.35)) { collapsed = false } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Toca para ver los controles de la ruta")
+    }
+
+    private var fullBody: some View {
         VStack(spacing: 14) {
+            Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 40, height: 5).padding(.top, -6)
             HStack {
                 metric(value: RouteFormat.clock(Date().addingTimeInterval(player.remainingTime)), label: "Llegada")
                 metric(value: minutesValue, label: minutesLabel)

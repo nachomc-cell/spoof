@@ -682,6 +682,11 @@ struct LocationSimulationView: View {
         }
     }
 
+    /// Simulando un punto fijo (no una ruta).
+    private var isSimulatingPoint: Bool {
+        simulationSession.isActive && simulationSession.routeCoordinates == nil && !routePlayer.isActive && !isWaitingDeparture
+    }
+
     /// Esperando una salida programada: la app queda bloqueada en ese modo.
     private var isWaitingDeparture: Bool {
         scheduled.status == .waiting && !routePlayer.isActive
@@ -937,7 +942,9 @@ struct LocationSimulationView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         // Durante la ruta se ocultan el buscador y los botones superiores.
-        .toolbar(routePlayer.isActive || isWaitingDeparture ? .hidden : .visible, for: .navigationBar)
+        // Durante una ruta, la espera de una salida o la simulación de un punto
+        // fijo se ocultan el buscador y los botones hasta que se detenga.
+        .toolbar(routePlayer.isActive || isWaitingDeparture || isSimulatingPoint ? .hidden : .visible, for: .navigationBar)
         .toolbar(isWaitingDeparture ? .hidden : .visible, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarLeading) {
