@@ -126,6 +126,7 @@ struct RoutePlannerCard: View {
     let onEdit: () -> Void
     let onClose: () -> Void
     let onGo: () -> Void
+    let onSchedule: () -> Void
 
     @State private var customText = ""
     @FocusState private var customFocused: Bool
@@ -283,6 +284,15 @@ struct RoutePlannerCard: View {
                 }
             }
             Spacer(minLength: 8)
+            Button(action: onSchedule) {
+                Image(systemName: "clock")
+                    .font(.title3)
+                    .frame(width: 32, height: 48)
+            }
+            .buttonBorderShape(.roundedRectangle(radius: 18))
+            .spoofGlassButton()
+            .disabled(!canStart)
+            .accessibilityLabel("Programar salida")
             Button(action: onGo) {
                 Text("IR")
                     .font(.title2.weight(.bold))
@@ -420,5 +430,145 @@ struct RouteManeuverBanner: View {
         .padding(18)
         .frame(maxWidth: .infinity)
         .spoofGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+    }
+}
+
+// MARK: - Salida programada
+
+/// Texto que explica al usuario los límites reales de iOS.
+enum ScheduledDepartureInfo {
+    static let limits = """
+    iOS no permite que una app se abra sola a una hora concreta. Para que la ruta arranque sola, Spoof empieza ahora a simular en el origen y se queda esperando en segundo plano hasta la hora de salida.
+
+    • Puedes bloquear el iPhone y usar otras apps.
+    • No cierres Spoof desde el selector de apps.
+    • Si iOS la cierra (reinicio, falta de memoria…), no podrá arrancar sola: recibirás una notificación para salir a mano.
+    """
+}
+
+struct ScheduleDepartureSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let destinationTitle: String?
+    let onConfirm: (Date) -> Void
+
+    @State private var date = Date().addingTimeInterval(15 * 60)
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Hora de salida", selection: $date,
+                               in: Date().addingTimeInterval(60)...Date().addingTimeInterval(7 * 24 * 3600),
+                               displayedComponents: [.date, .hourAndMinute])
+                    if let destinationTitle {
+                        LabeledContent("Destino", value: destinationTitle)
+                    }
+                } footer: {
+                    Text("Mientras tanto estarás en el origen de la ruta.")
+                }
+
+                Section {
+                    Label {
+                        Text(ScheduledDepartureInfo.limits)
+                            .font(.footnote)
+                    } icon: {
+                        Image(systemName: "info.circle.fill").foregroundStyle(.orange)
+                    }
+                } header: {
+                    Text("Cómo funciona")
+                }
+            }
+            .navigationTitle("Programar salida")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Programar") {
+                        onConfirm(date)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Aviso superior con la cuenta atrás de la salida programada.
+struct ScheduledDepartureBanner: View {
+    @ObservedObject var scheduled: ScheduledDeparture
+    let onCancel: () -> Void
+    let onResume: () -> Void
+    let onDepartNow: () -> Void
+    @State private var showInfo = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: scheduled.status == .interrupted ? "exclamationmark.triangle.fill" : "clock.fill")
+                    .font(.title3)
+                    .foregroundStyle(scheduled.status == .interrupted ? .orange : .blue)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title(now: context.date)).font(.subheadline.weight(.semibold))
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    if showInfo {
+                        Text(ScheduledDepartureInfo.limits).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 8) {
+                    if scheduled.status == .interrupted {
+                        Button(scheduled.isPastDue ? "Salir ahora" : "Reanudar") {
+                            scheduled.isPastDue ? onDepartNow() : onResume()
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                    Button("Cancelar", action: onCancel)
+                        .font(.caption)
+                    Button {
+                        withAnimation { showInfo.toggle() }
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("Cómo funciona la salida programada")
+                }
+            }
+        }
+    }
+
+    private func title(now: Date) -> String {
+        guard let trip = scheduled.trip else { return "" }
+        let clock = RouteFormat.clock(trip.date)
+        switch scheduled.status {
+        case .interrupted:
+            return scheduled.isPastDue
+                ? "La salida de las \(clock) no pudo arrancar"
+                : "Salida de las \(clock) en pausa"
+        default:
+            let remaining = trip.date.timeIntervalSince(now)
+            if remaining <= 0 { return "Saliendo…" }
+            return "Salida a las \(clock) · en \(Self.countdown(remaining))"
+        }
+    }
+
+    private var detail: String {
+        guard let trip = scheduled.trip else { return "" }
+        switch scheduled.status {
+        case .interrupted:
+            return "Spoof se cerró y no podía esperar. Destino: \(trip.end.title)."
+        default:
+            return "Esperando en el origen hacia \(trip.end.title). No cierres Spoof."
+        }
+    }
+
+    private static func countdown(_ seconds: TimeInterval) -> String {
+        let s = Int(seconds.rounded(.up))
+        if s >= 3600 { return "\(s / 3600) h \((s % 3600) / 60) min" }
+        if s >= 60 { return "\(s / 60) min \(s % 60) s" }
+        return "\(s) s"
     }
 }

@@ -546,6 +546,8 @@ struct LocationSimulationView: View {
     @ObservedObject private var simulationSession = LocationSimulationSession.shared
     @ObservedObject private var connectFlow = ConnectFlow.shared
     @ObservedObject private var health = SimulationHealth.shared
+    @ObservedObject private var scheduled = ScheduledDeparture.shared
+    @State private var showScheduleSheet = false
     @State private var coordinate: CLLocationCoordinate2D?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
 
@@ -822,12 +824,26 @@ struct LocationSimulationView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if connectFlow.isActive || health.state != .healthy || locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
+            if connectFlow.isActive || health.state != .healthy || (scheduled.status != .none && !routePlayer.isActive) || locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
                 Group {
                     if connectFlow.isActive {
                         ConnectFlowBanner(flow: connectFlow)
                     } else if health.state != .healthy {
                         SimulationHealthBanner(health: health, flow: connectFlow)
+                    } else if scheduled.status != .none && !routePlayer.isActive {
+                        ScheduledDepartureBanner(
+                            scheduled: scheduled,
+                            onCancel: { ScheduledDeparture.shared.cancel() },
+                            onResume: {
+                                restoreScheduledRouteIfNeeded()
+                                ScheduledDeparture.shared.resume()
+                                parkAtScheduledOrigin()
+                            },
+                            onDepartNow: {
+                                restoreScheduledRouteIfNeeded()
+                                startScheduledRoute()
+                            }
+                        )
                     } else if connectFlow.isCellularOnly && !simulationSession.isActive && !tunnel.isConnected {
                         Label("Con datos móviles: elige un punto y toca «Simular ubicación». Spoof te pedirá el modo avión solo unos segundos.", systemImage: "antenna.radiowaves.left.and.right")
                             .font(.subheadline)
@@ -943,6 +959,14 @@ struct LocationSimulationView: View {
                 saveBookmarks()
             }
         }
+        .sheet(isPresented: $showScheduleSheet) {
+            ScheduleDepartureSheet(destinationTitle: routeEndSelection?.title) { date in
+                scheduleDeparture(at: date)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .scheduledDepartureFired)) { _ in
+            startScheduledRoute()
+        }
         .sheet(isPresented: $showRouteSearch) {
             RouteSearchSheet(
                 initialStart: routeStartSelection,
@@ -966,6 +990,7 @@ struct LocationSimulationView: View {
             // se arranca aquí. Con una simulación activa no se toca: la
             // simulación usa su propio túnel.
             Task { await autoConnectIfPossible() }
+            if scheduled.status == .interrupted { restoreScheduledRouteIfNeeded() }
             if let routeCoordinates = simulationSession.routeCoordinates {
                 coordinate = nil
                 routePolyline = makeRoutePolyline(for: routeCoordinates)
@@ -1212,7 +1237,11 @@ struct LocationSimulationView: View {
                 canStart: pairingExists && !isBusy && !isLoadingRoute && routePlan != nil && routeMotionPlan != nil,
                 onEdit: { if !isRouteRunning { showRouteSearch = true } },
                 onClose: { if !isRouteRunning { resetRouteSelection() } else { clear() } },
-                onGo: simulateRoute
+                onGo: {
+                    if scheduled.trip != nil { ScheduledDeparture.shared.departed() }
+                    simulateRoute()
+                },
+                onSchedule: { showScheduleSheet = true }
             )
         }
     }
@@ -1348,6 +1377,8 @@ struct LocationSimulationView: View {
 
     private func clear() {
         guard pairingExists, !isBusy else { return }
+        // Sin simulación no se puede esperar en el origen.
+        ScheduledDeparture.shared.cancel()
         routeLoadTask?.cancel()
         routeLoadTask = nil
         routeSpeedPrefetchTask?.cancel()
@@ -1407,6 +1438,7 @@ struct LocationSimulationView: View {
     }
 
     private func resetRouteSelection() {
+        ScheduledDeparture.shared.cancel()
         routeLoadTask?.cancel()
         routeLoadTask = nil
         routeSpeedPrefetchTask?.cancel()
@@ -1587,6 +1619,57 @@ struct LocationSimulationView: View {
             let requestID = UUID()
             routeRequestID = requestID
             planRouteSpeeds(displayCoordinates: coordinates, fallbackSpeed: routeFallbackSpeed, requestID: requestID)
+        }
+    }
+
+    // MARK: - Salida programada
+
+    private func scheduleDeparture(at date: Date) {
+        guard let start = routeStartSelection, let end = routeEndSelection else { return }
+        ScheduledDeparture.shared.schedule(ScheduledTrip(
+            date: date,
+            start: ScheduledEndpoint(title: start.title, latitude: start.coordinate.latitude, longitude: start.coordinate.longitude),
+            end: ScheduledEndpoint(title: end.title, latitude: end.coordinate.latitude, longitude: end.coordinate.longitude),
+            mode: routeModeRaw
+        ))
+        parkAtScheduledOrigin()
+    }
+
+    /// Simula en el origen hasta la hora de salida: mantiene Spoof viva en
+    /// segundo plano. Con solo datos móviles se hace ya el truco del modo avión.
+    private func parkAtScheduledOrigin() {
+        guard let origin = scheduled.trip?.start.coordinate ?? routeStartSelection?.coordinate else { return }
+        if simulationSession.isActive {
+            performSimulate(origin)
+        } else if ConnectFlow.shared.shouldUseAirplaneFlow() {
+            ConnectFlow.shared.begin(coordinate: origin)
+        } else {
+            performSimulate(origin)
+        }
+    }
+
+    /// Tras un cierre de la app: vuelve a calcular la ruta guardada.
+    private func restoreScheduledRouteIfNeeded() {
+        guard let trip = scheduled.trip, routePlan == nil, !isLoadingRoute else { return }
+        routeModeRaw = trip.mode
+        routeStartSelection = RouteSearchSelection(title: trip.start.title, coordinate: trip.start.coordinate)
+        routeEndSelection = RouteSearchSelection(title: trip.end.title, coordinate: trip.end.coordinate)
+        refreshRoute()
+    }
+
+    /// Arranca la ruta programada en cuanto el plan esté listo (máx. 60 s).
+    private func startScheduledRoute() {
+        Task { @MainActor in
+            var waited = 0.0
+            while (routeMotionPlan == nil || routePlan == nil || isBusy || isLoadingRoute) && waited < 60 {
+                try? await Task.sleep(for: .milliseconds(500)); waited += 0.5
+            }
+            guard routeMotionPlan != nil, routePlan != nil, !routePlayer.isActive else {
+                DiagnosticLog.shared.log("schedule", ["step": "start_failed", "waited_s": Int(waited)])
+                return
+            }
+            ScheduledDeparture.shared.departed()
+            simulateRoute()
         }
     }
 
